@@ -23,15 +23,15 @@ CENTER_R    = 7.0                  # Mittelloch Ø14 (Hohlwelle Ø10 frei)
 CLEAR_R, CSK_TOP_R = 1.7, 3.5      # Ø3,4 / Senkung Ø7,0 90°
 
 # ---- Kranz (wie Original) ----
-RIM_RO, RIM_H = 80.0, 30.0         # Kranz außen Ø160, 30 mm hoch (Innenradius je Variante)
+RIM_RO = 80.0                      # Kranz außen Ø160 (Innenradius und Höhe je Variante)
 MOTOR_H, ARM_GAP_MIN = 23.0, 1.5
 
 # ---- Speichen ----
 N_SPOKES    = 4
 SPOKE_ANGLES = [45 + i * 360.0 / N_SPOKES for i in range(N_SPOKES)]  # zwischen den Schrauben
-VARIANTS    = {                    # Name: (Speichenbreite an der Nabe, am Kranz, Kranz-Innenradius) in mm
-    "reaction_wheel_gm4108h_thin":    (6.0, 6.0, 75.0),
-    "reaction_wheel_gm4108h_tapered": (6.0, 18.0, 72.0),   # Kranz 8 mm statt 5 mm dick
+VARIANTS    = {                    # Name: (Speichenbreite an der Nabe, am Kranz, Kranz-Innenradius, Kranzhöhe) in mm
+    "reaction_wheel_gm4108h_thin":    (6.0, 6.0, 75.0, 30.0),
+    "reaction_wheel_gm4108h_tapered": (6.0, 18.0, 72.0, 26.0),   # Kranz 8 mm dick, 4 mm kürzer zum Arm hin
 }
 SPOKE_T     = 5.0                  # Dicke (axial), wie die Flügel im Original
 FILLET_R    = 4.0                  # Ausrundung an Nabe und Kranz
@@ -39,7 +39,7 @@ FILLET_R    = 4.0                  # Ausrundung an Nabe und Kranz
 def ycyl(r, y0, h, x=0.0, z=0.0):
     return Part.makeCylinder(r, h, V(x, y0, z), V(0, 1, 0))
 
-def build(name, W_IN, W_OUT, RIM_RI):
+def build(name, W_IN, W_OUT, RIM_RI, RIM_H):
     # Nabe, Speichen und Kranz vereinigen, dann Ausrundung der Speichenenden
     r_in, r_out = HUB_R - 1.0, RIM_RI + 1.0
     def spoke(w_in, w_out, a):
