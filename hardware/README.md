@@ -28,6 +28,10 @@ Gedruckte Teile aus dem [SimpleFOC Reaction Wheel Pendulum](https://github.com/s
 | 5 | Pendelachse, hohl, Ø 6,35 mm (1/4") × 35 mm | [hollow_shaft_6.35mm.stl](mechanics/stl/hollow_shaft_6.35mm.stl) | gedruckt | Eigene Konstruktion, ersetzt das 8-mm-Alurohr. Passt in die R4-2RS-Lager |
 | 6 | Pendelachse, hohl, Ø 6,6 mm × 35 mm | [hollow_shaft_6.6mm.stl](mechanics/stl/hollow_shaft_6.6mm.stl) | gedruckt | Variante mit Übermaß, z. B. als Ausgleich für Druckschrumpf |
 | 7 | Achse mit Stützstruktur, ca. Ø 16,7 mm × 35 mm | [shaft_with_supports.stl](mechanics/stl/shaft_with_supports.stl) | gedruckt | Druckvariante der Achse, Stützen nach dem Druck entfernen |
+| 8 | Basis mit Deckelverschraubung | [bottom_swingup_lid.stl](mechanics/stl/bottom_swingup_lid.stl) · [STEP](mechanics/cad/bottom_swingup_lid.step) | neu, nicht gedruckt | Wie Teil 1, zusätzlich zwei Bohrungen (12 und 6 Uhr) mit Sechskant-Muttertaschen von der Encoderseite; Lasche bei 12 Uhr |
+| 9 | Lagerdeckel (Pendelseite), 1 mm | [bearing_lid.stl](mechanics/stl/bearing_lid.stl) · [STEP](mechanics/cad/bearing_lid.step) | neu, nicht gedruckt | 2× M3 × 16 Senkkopf (ISO 10642) + 2× M3-Mutter. Öffnung Ø 11 lässt den Innenring frei |
+
+Teile 8 und 9 werden mit dem FreeCAD-Skript [bottom_swingup_lid.py](mechanics/cad/bottom_swingup_lid.py) aus der Original-STEP ([bottom_swingup.STEP](mechanics/cad/bottom_swingup.STEP)) erzeugt. Die Maße stehen als Parameter oben im Skript. Da ein M3-Senkkopf etwa 1,9 mm hoch ist, läuft die Senkung durch den 1-mm-Deckel und 0,8 mm weiter in die Basis. Der Kopf liegt dadurch vollständig versenkt.
 
 ### Zubehör laut SimpleFOC-Design
 
