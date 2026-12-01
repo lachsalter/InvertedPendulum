@@ -22,7 +22,6 @@ SCREW_R     = 12.5   # Lochkreisradius der Schrauben
 SCREW_X     = [-SCREW_R, SCREW_R]   # 12 Uhr, 6 Uhr
 LUG_R       = 4.5    # Radius der Laschen um die Schrauben
 CLEAR_R     = 1.7    # Durchgang Ø3,4
-CSK_TOP_R   = 3.5    # Senkung Ø7,0 an der Deckeloberseite (ISO 10642 dk max 6,72), 90°
 NUT_S       = 5.8    # Mutter-Schlüsselweite 5,5 + 0,3 Spiel
 NUT_FLOOR_Y = 3.0    # Taschenboden (Mutter liegt bei y 0,6..3,0, Schraubenende bei y 0)
 
@@ -45,16 +44,13 @@ def hull2(r1, c1, r2, c2, y0, h):
     return quad.fuse([a, b]).removeSplitter()
 
 def screw_cutters(x):
-    """Senkung (Kegel durch Deckel und 0,8 mm in die Basis), Durchgang, Muttertasche."""
-    y_csk_bot = Y_FRONT + LID_T - (CSK_TOP_R - CLEAR_R)       # 90°-Senkung
-    cone = Part.makeCone(CLEAR_R, CSK_TOP_R + 0.01, (CSK_TOP_R - CLEAR_R) + 0.01,
-                         V(x, y_csk_bot, 0), V(0, 1, 0))
+    """Durchgang Ø3,4 (ohne Senkung, Kopf liegt auf dem Deckel auf) und Muttertasche."""
     hole = Part.makeCylinder(CLEAR_R, Y_FRONT + LID_T - Y_BACK + 2, V(x, Y_BACK - 1, 0), V(0, 1, 0))
     rc = NUT_S / math.sqrt(3)            # Umkreis Sechskant, Schlüsselflächen zeigen in ±x (radial)
     hexpts = [V(x + rc * math.cos(math.radians(a)), Y_BACK - 1, rc * math.sin(math.radians(a)))
               for a in (30, 90, 150, 210, 270, 330, 30)]
     nut = Part.Face(Part.makePolygon(hexpts)).extrude(V(0, NUT_FLOOR_Y - Y_BACK + 1, 0))
-    return cone, hole, nut
+    return hole, nut
 
 # ---- Basis ----
 src = Part.read(os.path.join(HERE, "bottom_swingup.STEP"))
