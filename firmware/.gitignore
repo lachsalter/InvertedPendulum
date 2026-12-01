@@ -1,9 +1,4 @@
 build/
 
-# STM32CubeMX output (HAL project for IAR, regenerated from InvertedPendulum.ioc, not built by CMake)
+# STM32CubeMX workspace file (regenerated, machine specific)
 .mxproject
-Core/
-EWARM/
-# CubeMX copies the full HAL and CMSIS here. The few CMSIS headers the build uses
-# are already tracked and stay tracked; add new ones with `git add -f`.
-Drivers/
