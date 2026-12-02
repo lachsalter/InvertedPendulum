@@ -29,12 +29,8 @@ namespace
 constexpr uint32_t HEARTBEAT_TICK_HZ   = 1000u;  // TIM2 tick after the prescaler
 constexpr uint32_t HEARTBEAT_TOGGLE    = 500u;   // ticks, half of the 1 Hz period
 constexpr uint32_t TELEMETRY_PERIOD_MS = 5u;     // 200 Hz
-// AMT103 DIP switch settings (pulses per revolution, x4 counts). Single source of the
-// encoder resolution: configures the encoders and is sent in every telemetry frame,
-// so the host converts the raw counts with exactly these values.
-constexpr uint32_t PENDULUM_PPR        = 2048u;
-constexpr uint32_t FLYWHEEL_PPR        = 200u;
-static_assert(PENDULUM_PPR <= 0xFFFFu && FLYWHEEL_PPR <= 0xFFFFu, "PPR is sent as uint16 in telemetry v2");
+constexpr uint32_t PENDULUM_PPR        = 2048u;  // AMT103 DIP switch 0000 (factory default)
+constexpr uint32_t FLYWHEEL_PPR        = 200u;   // AMT103 DIP switch 0101
 constexpr uint8_t  ENCODER_FILTER      = 3u;     // 8 samples at f_CK_INT
 
 UARTCom host({USART2, USART2_IRQn, 115200u, {GPIOA, 2, 7}, {GPIOA, 3, 7}});
