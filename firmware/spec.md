@@ -38,7 +38,7 @@ Thick lines carry motor power, thin lines signals (the encoders also get 5 V and
 
 ### Flywheel encoder (AMT103)
 
-Resolution: DIP switch 0101 = 200 PPR, 800 counts per revolution (0.45°). PPR counts full A periods; TIM4 in encoder mode 3 counts all four edges per period (state width S = T/4 in the datasheet).
+Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°). PPR counts full A periods; TIM4 in encoder mode 3 counts all four edges per period (state width S = T/4 in the datasheet).
 
 | Type | Pins naming | Connected to |
 | --- | --- | --- |
@@ -124,8 +124,10 @@ Overhead: 8 bytes per frame.
 | 12 | int32 | pend_idx_counts | Pendulum position at the last index pulse |
 | 16 | int32 | fly_idx_counts | Flywheel position at the last index pulse |
 | 20 | uint8 | flags | bit 0: pendulum index seen, bit 1: flywheel index seen |
+| 21 | uint16 | pend_ppr | Pendulum encoder resolution in PPR (currently 2048) |
+| 23 | uint16 | fly_ppr | Flywheel encoder resolution in PPR (currently 2048) |
 
-29 bytes per frame; at 200 Hz that is 5.8 kB/s, about half of what 115200 Bd can carry. Counts per revolution: 4 x PPR, i.e. 8192 for the pendulum (2048 PPR) and 800 for the flywheel (200 PPR), see [Pinout](#pinout). The index counts are only valid once the corresponding flag is set.
+33 bytes per frame; at 200 Hz that is 6.6 kB/s, a bit more than half of what 115200 Bd can carry. Counts per revolution: 4 x PPR from the frame, i.e. 8192 for both encoders at 2048 PPR, see [Pinout](#pinout). The index counts are only valid once the corresponding flag is set.
 
 ## Notes
 
@@ -136,6 +138,6 @@ Overhead: 8 bytes per frame.
   - I2C3: SCL PA8, SDA PC9 (AF4).
   - SPI2: SCK PB13, MISO PB14, MOSI PB15 (AF5), CS on any GPIO, e.g. PB12.
   - SPI3: SCK PC10, MISO PC11, MOSI PC12 (AF6), CS on any GPIO.
-- **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (flywheel: 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: at a 1 ms loop that is about 4 rev/ms at 2048 PPR and about 40 rev/ms at 200 PPR, far above the AMT103's 15000 rpm.
+- **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (e.g. 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: `update()` runs every 5 ms, so at 2048 PPR (8192 counts per revolution) that allows 4 revolutions per call, i.e. 48000 rpm, far above the AMT103's 7500 rpm limit at this resolution.
 - **ESC UART:** keep the ESC daughterboard's R23/R24 removed (or the daughterboard snapped off) so the ST-LINK's virtual COM port does not share USART2 with the F4. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
 - **Open:** the ESC's FOC needs the flywheel encoder on its own J8 connector (A/B/Z on G431 PB6/PB7/PB8). If the F4 also reads it, both connect in parallel to the same AMT103 outputs.

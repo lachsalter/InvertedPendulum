@@ -20,7 +20,7 @@ Funktionsprinzip: Ein BLDC-Motor treibt ein Schwungrad an. Das Reaktionsmoment h
 | | SimpleFOC-Projekt | Unser Projekt |
 |---|---|---|
 | Motor | iPower GM4108H-120T | gleich (2×) |
-| Encoder | 2× AMT103-V (Motor 500 PPR, Pendel 1000 PPR) | 2× AMT103-V (Motor 200 PPR, Pendel 2048 PPR) |
+| Encoder | 2× AMT103-V (Motor 500 PPR, Pendel 1000 PPR) | 2× AMT103-V (je 2048 PPR) |
 | Motortreiber | SimpleFOCShield | B-G431B-ESC1 (2×) |
 | Controller | Arduino UNO | NUCLEO-F446RE (Pico W als Option) |
 | Versorgung | 12 V | offen |
