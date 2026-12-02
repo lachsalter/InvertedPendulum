@@ -155,3 +155,4 @@ Overhead: 8 bytes per frame.
   - **ESC unpowered, Nucleo on:** each high output feeds up to (5 V - 0.3 V) / 1.8 kΩ ≈ 2.6 mA (channel B on our ESC with 1.5 kΩ: ≈ 3.1 mA) through the clamps into the ESC's unpowered 3.3 V rail, above the 2 mA rating. Probably harmless, but do not leave it like that for long: switch on the ESC soon after the Nucleo.
   - **ESC on, Nucleo off:** the pull-ups feed at most 0.3 mA per line into the unpowered encoder. Harmless, but the ESC sees no valid encoder signals, so the ESC firmware must keep the torque off and only do the electrical alignment after valid command frames from the Nucleo arrive.
   - **Split point:** close to the ESC, so the stub to J8 stays short. The index (X → J8-3) is wired too, so the ESC firmware can find an absolute zero.
+- **ESC firmware and the F4 ↔ ESC protocol:** see [`../esc/spec.md`](../esc/spec.md).
