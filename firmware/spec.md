@@ -100,16 +100,17 @@ Overhead: 8 bytes per frame.
 
 **CRC-16/CCITT-FALSE:** polynomial 0x1021, init 0xFFFF, no reflection, no final XOR. Check value for the ASCII string `123456789`: 0x29B1. Python: `binascii.crc_hqx(data, 0xFFFF)`.
 
-**Receiver:** search for the sync word, read type/len/seq, wait for the payload and CRC, verify the CRC. On a mismatch, discard the frame and resume the search at the byte after the sync word. Unknown types are skipped using len. For types with a fixed payload length (telemetry v1: 21), a header with a different len is a false sync and is rejected right away, without waiting for len bytes.
+**Receiver:** search for the sync word, read type/len/seq, wait for the payload and CRC, verify the CRC. On a mismatch, discard the frame and resume the search at the byte after the sync word. Unknown types are skipped using len. For types with a fixed payload length (telemetry v2: 25), a header with a different len is a false sync and is rejected right away, without waiting for len bytes.
 
 ### Frame types
 
 | Type | Name | Rate | Payload |
 | --- | --- | --- | --- |
-| 0x01 | Telemetry v1 | 200 Hz | Encoder raw values, see below (21 bytes) |
+| 0x01 | (retired) | - | Telemetry v1, replaced by v2 |
 | 0x02 | Log | on event | ASCII text, no terminator |
+| 0x03 | Telemetry v2 | 200 Hz | Encoder raw values and resolutions, see below (25 bytes) |
 
-### Telemetry v1 (type 0x01)
+### Telemetry v2 (type 0x03)
 
 | Offset | Type | Field | Description |
 | --- | --- | --- | --- |
@@ -119,8 +120,17 @@ Overhead: 8 bytes per frame.
 | 12 | int32 | pend_idx_counts | Pendulum position at the last index pulse |
 | 16 | int32 | fly_idx_counts | Flywheel position at the last index pulse |
 | 20 | uint8 | flags | bit 0: pendulum index seen, bit 1: flywheel index seen |
+| 21 | uint16 | pend_ppr | Pendulum encoder resolution in pulses per revolution |
+| 23 | uint16 | fly_ppr | Flywheel encoder resolution in pulses per revolution |
 
-29 bytes per frame; at 200 Hz that is 5.8 kB/s, about half of what 115200 Bd can carry. Counts per revolution: 4 x PPR = 8192 at the AMT103's 2048 PPR setting. The index counts are only valid once the corresponding flag is set.
+33 bytes per frame; at 200 Hz that is 6.6 kB/s, a bit more than half of what 115200 Bd can carry. The index counts are only valid once the corresponding flag is set.
+
+The firmware only sends raw counts; conversion to degrees and speeds happens on the host, with the PPR from the same frame: angle = counts x 360° / (4 x PPR) (x4 decoding). The PPR values are set by each AMT103's DIP switches and exist only once, as constants in the firmware (`PENDULUM_PPR`, `FLYWHEEL_PPR` in `app.cpp`). They configure the encoders and are sent in every frame, so firmware and host cannot drift apart, and a host that connects mid-stream has them with the first frame. Keep the constants in sync with the DIP switches.
+
+| Encoder | PPR | Counts per revolution | Resolution |
+| --- | --- | --- | --- |
+| Pendulum | 2048 | 8192 | 0.044° |
+| Flywheel | 200 | 800 | 0.45° |
 
 ## Notes
 
@@ -131,6 +141,6 @@ Overhead: 8 bytes per frame.
   - I2C3: SCL PA8, SDA PC9 (AF4).
   - SPI2: SCK PB13, MISO PB14, MOSI PB15 (AF5), CS on any GPIO, e.g. PB12.
   - SPI3: SCK PC10, MISO PC11, MOSI PC12 (AF6), CS on any GPIO.
-- **TIM3 and TIM4 are 16 bit:** at 2048 PPR there are 8192 counts per revolution, so the counters wrap after exactly 8 revolutions. The angle modulo one revolution is unaffected, and speed from count differences works with an `int16_t` cast as long as fewer than 32768 counts pass between two reads (at a 1 ms loop: up to 4000 rev/s). Requires a power-of-two PPR (2048, 1024, 512, 256).
+- **TIM3 and TIM4 are 16 bit:** the `Encoder` class extends the hardware counter to a 32-bit position in software by adding the signed 16-bit difference at every `update()`. This works for any PPR, as long as fewer than 32768 counts pass between two updates: at the 5 ms telemetry period that is 800 rev/s for the pendulum (8192 counts/rev) and 8000 rev/s for the flywheel (800 counts/rev), far above anything mechanical.
 - **ESC UART:** keep the ESC daughterboard's R23/R24 removed (or the daughterboard snapped off) so the ST-LINK's virtual COM port does not share USART2 with the F4. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
 - **Open:** the ESC's FOC needs the flywheel encoder on its own J8 connector (A/B/Z on G431 PB6/PB7/PB8). If the F4 also reads it, both connect in parallel to the same AMT103 outputs.

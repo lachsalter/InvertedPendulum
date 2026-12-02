@@ -25,11 +25,12 @@ constexpr size_t MAX_PAYLOAD = 255;
 
 enum class Type : uint8_t
 {
-    TELEMETRY_V1 = 0x01,
+    // 0x01: telemetry v1, retired (no PPR fields)
     LOG = 0x02,
+    TELEMETRY_V2 = 0x03,
 };
 
-struct __attribute__((packed)) TelemetryV1
+struct __attribute__((packed)) TelemetryV2
 {
     uint32_t t_us;
     int32_t pend_counts;
@@ -37,8 +38,10 @@ struct __attribute__((packed)) TelemetryV1
     int32_t pend_idx_counts;
     int32_t fly_idx_counts;
     uint8_t flags;
+    uint16_t pend_ppr;  // encoder resolution, so the host never needs its own copy
+    uint16_t fly_ppr;
 };
-static_assert(sizeof(TelemetryV1) == 21, "TelemetryV1 must match the host protocol in spec.md");
+static_assert(sizeof(TelemetryV2) == 25, "TelemetryV2 must match the host protocol in spec.md");
 
 constexpr uint8_t FLAG_PEND_INDEX = 1u << 0;
 constexpr uint8_t FLAG_FLY_INDEX  = 1u << 1;

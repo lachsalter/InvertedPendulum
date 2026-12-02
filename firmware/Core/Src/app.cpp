@@ -29,16 +29,21 @@ namespace
 constexpr uint32_t HEARTBEAT_TICK_HZ   = 1000u;  // TIM2 tick after the prescaler
 constexpr uint32_t HEARTBEAT_TOGGLE    = 500u;   // ticks, half of the 1 Hz period
 constexpr uint32_t TELEMETRY_PERIOD_MS = 5u;     // 200 Hz
-constexpr uint32_t ENCODER_PPR         = 2048u;  // AMT103 DIP switch setting
+// AMT103 DIP switch settings (pulses per revolution, x4 counts). Single source of the
+// encoder resolution: configures the encoders and is sent in every telemetry frame,
+// so the host converts the raw counts with exactly these values.
+constexpr uint32_t PENDULUM_PPR        = 2048u;
+constexpr uint32_t FLYWHEEL_PPR        = 200u;
+static_assert(PENDULUM_PPR <= 0xFFFFu && FLYWHEEL_PPR <= 0xFFFFu, "PPR is sent as uint16 in telemetry v2");
 constexpr uint8_t  ENCODER_FILTER      = 3u;     // 8 samples at f_CK_INT
 
 UARTCom host({USART2, USART2_IRQn, 115200u, {GPIOA, 2, 7}, {GPIOA, 3, 7}});
 packet::PacketWriter frames(host);
 
 Encoder pendulum({TIM3, {GPIOA, 6, 2}, {GPIOA, 7, 2}, {GPIOB, 0, 2},
-                  4u * ENCODER_PPR, false, ENCODER_FILTER});
+                  4u * PENDULUM_PPR, false, ENCODER_FILTER});
 Encoder flywheel({TIM4, {GPIOB, 6, 2}, {GPIOB, 7, 2}, {GPIOB, 8, 2},
-                  4u * ENCODER_PPR, false, ENCODER_FILTER});
+                  4u * FLYWHEEL_PPR, false, ENCODER_FILTER});
 
 
 void heartbeat_init()
@@ -75,7 +80,7 @@ void heartbeat_init()
 
 void send_telemetry(uint32_t t_us)
 {
-    packet::TelemetryV1 t{};
+    packet::TelemetryV2 t{};
     t.t_us = t_us;
     t.pend_counts = pendulum.counts();
     t.fly_counts = flywheel.counts();
@@ -83,7 +88,9 @@ void send_telemetry(uint32_t t_us)
     t.fly_idx_counts = flywheel.index_counts();
     t.flags = (pendulum.index_seen() ? packet::FLAG_PEND_INDEX : 0u)
             | (flywheel.index_seen() ? packet::FLAG_FLY_INDEX : 0u);
-    frames.send(packet::Type::TELEMETRY_V1, t);
+    t.pend_ppr = PENDULUM_PPR;
+    t.fly_ppr = FLYWHEEL_PPR;
+    frames.send(packet::Type::TELEMETRY_V2, t);
 }
 }  // namespace
 
@@ -112,7 +119,7 @@ extern "C" void run_app(void)
     pendulum.initialize();
     flywheel.initialize();
 
-    frames.log("InvertedPendulum firmware: NUCLEO-F446RE, telemetry v1 at 200 Hz");
+    frames.log("InvertedPendulum firmware: NUCLEO-F446RE, telemetry v2 at 200 Hz");
 
     uint32_t last_ms = HAL_GetTick();
     uint32_t last_us = timebase::now_us();
