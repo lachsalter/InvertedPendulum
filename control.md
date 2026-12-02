@@ -45,7 +45,7 @@ $$
 
 - Die $\dot\varphi$-Spalte ist null: Die Raddrehzahl wirkt (im Idealmodell) nicht auf das Pendel zurück.
 - Die $\dot\varphi$-Zeile hängt von $\theta$ ab: Der Pendelwinkel wirkt auf das Rad. Die Kopplung läuft nur in diese Richtung.
-- Der Radwinkel $\varphi$ selbst kommt nicht vor und wird nicht gebraucht.
+- Der Radwinkel $\varphi$ selbst kommt nicht vor und wird zum Stabilisieren nicht gebraucht (nur, um auch die Raddrehzahl auf null zu regeln, siehe Restdrehzahl).
 
 ## Warum $\theta$ und $\dot\theta$ nicht reichen
 
@@ -72,7 +72,7 @@ Die Radbeschleunigung misst bei ruhendem Pendel direkt das Schwerkraftmoment, al
 $\ddot\varphi = 0$ im Mittel heißt also: Pendel steht im Gleichgewichtspunkt. Zurückgeführt wird $\dot\varphi$ statt $\ddot\varphi$:
 
 - $\ddot\varphi$ ist im Wesentlichen das eigene Stellsignal $\tau$ und als zweite Ableitung des Encoders stark verrauscht.
-- $\dot\varphi$ ist das Integral davon. $\dot\varphi \to 0$ erzwingt im Mittel $\ddot\varphi = 0$ (wie ein I-Anteil) und hält zusätzlich das Rad nahe Stillstand, sodass Drehzahlreserve in beide Richtungen bleibt.
+- $\dot\varphi$ ist das Integral davon. Die Rückführung von $\dot\varphi$ erzwingt im Mittel $\ddot\varphi = 0$ und begrenzt die Raddrehzahl. Auf null geht sie dabei nur ohne Encoder-Offset (siehe Restdrehzahl unten).
 
 ## Regelgesetz: Zustandsrückführung
 
@@ -88,6 +88,16 @@ u = k_1\,(\theta - \theta_\text{ref}) + k_2\,\dot\theta \quad\text{(schnell)}
 $$
 
 Die äußere Schleife verschiebt den Sollwinkel, bis das Rad nicht mehr beschleunigt. So findet der Regler den wahren Gleichgewichtspunkt selbst. Die Kaskade ist leichter von Hand einzustellen; LQR berechnet $k_1$ bis $k_3$ gemeinsam aus dem Modell.
+
+**Restdrehzahl:** Im stationären Zustand gilt $\ddot\varphi = 0$, also $\tau = 0$ und damit $\theta = \theta_b$. Mit $u = 0$ folgt daraus
+
+$$
+\dot\varphi_\infty = -\frac{k_1}{k_3}\,\theta_b .
+$$
+
+Das Pendel steht im wahren Gleichgewichtspunkt, das Rad dreht aber mit konstanter Drehzahl proportional zum Encoder-Offset weiter (die äußere Schleife ist rein proportional). Mit den Werten des Originals ($k_1/k_3 \approx 133$) ergibt 1° Offset etwa 2,3 rad/s. Das ist stabil und meist unkritisch, ein gut kalibrierter Nullpunkt hält es klein.
+
+Soll auch die Raddrehzahl auf null, braucht die äußere Schleife einen I-Anteil auf $\dot\varphi$, also eine Rückführung des Radwinkels $\varphi$: Zustand $x = (\theta, \dot\theta, \varphi, \dot\varphi)$, in $A$ kommt nur $\dot\varphi$ als Ableitung von $\varphi$ hinzu, LQR liefert vier Verstärkungen.
 
 ## Das SimpleFOC-Original
 
