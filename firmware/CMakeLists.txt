@@ -51,6 +51,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/com.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/encoder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_dispatcher.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/packet.cpp
 )
 
 # Add include paths

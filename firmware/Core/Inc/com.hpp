@@ -12,7 +12,7 @@ extern "C"
 #include "hw.hpp"
 #include "ring_buffer.hpp"
 
-#define UART_BUFFER_SIZE 256
+#define UART_BUFFER_SIZE 512
 
 
 struct UARTConfig
@@ -42,6 +42,7 @@ class UARTCom
         void tx_data_blocking(const uint8_t* data, size_t length);
         void rx_data(uint8_t* buffer, size_t length);
         void tx_data(const uint8_t* data, size_t length);
+        size_t tx_space() { return UART_BUFFER_SIZE - 1 - m_tx_buffer.available(); }  // ring buffer keeps one slot free
         void close();
 
     private:
