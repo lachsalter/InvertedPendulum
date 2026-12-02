@@ -29,7 +29,7 @@ flowchart LR
     PSU ==>|"12 V, GND"| ESC
     ESC ==>|"phases U/V/W"| MOT
     ENCF ---|"shaft"| MOT
-    ENCF -.->|"A/B/Z → J8, parallel (open)"| ESC
+    ENCF -->|"Y-cable: A/B/X → J8-1/2/3<br>GND → J8-5"| ESC
 ```
 
 Thick lines carry motor power, thin lines signals (the encoders also get 5 V and GND from the Nucleo), dashed lines are still open. All GNDs are tied to a common ground. Pin details are in [Pinout](#pinout).
@@ -40,13 +40,15 @@ Thick lines carry motor power, thin lines signals (the encoders also get 5 V and
 
 Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°). PPR counts full A periods; TIM4 in encoder mode 3 counts all four edges per period (state width S = T/4 in the datasheet).
 
-| Type | Pins naming | Connected to |
-| --- | --- | --- |
-| Power | 5V | 5V |
-| Power | G | Common GND |
-| Output | A | TIM4_CH1, PB6 (AF2) |
-| Output | B | TIM4_CH2, PB7 (AF2) |
-| Output | X | TIM4_CH3, PB8 (AF2) |
+The encoder is read by both the Nucleo and the ESC's FOC, so its cable is a Y-cable: one branch to the Nucleo, one to the ESC's J8 solder pads (A/B/Z on G431 PB6/PB7/PB8, see the ESC schematic MB1419 C01, sheet 6).
+
+| Type | Pins naming | Nucleo | ESC J8 |
+| --- | --- | --- | --- |
+| Power | 5V | 5V | - (do not connect J8-4) |
+| Power | G | Common GND | J8-5 GND |
+| Output | A | TIM4_CH1, PB6 (AF2) | J8-1 A+/H1 (G431 PB6) |
+| Output | B | TIM4_CH2, PB7 (AF2) | J8-2 B+/H2 (G431 PB7) |
+| Output | X | TIM4_CH3, PB8 (AF2) | J8-3 Z+/H3 (G431 PB8) |
 
 ### Pendulum encoder (AMT103)
 
@@ -69,6 +71,11 @@ Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°).
 | Output | UART2_TX (J3 pin 2, G431 PB3) | USART1_RX, PA10 (AF7) |
 | Input | UART2_RX (J3 pin 3, G431 PB4) | USART1_TX, PA9 (AF7) |
 | Input | PWM (J3 pin 4, G431 PA15) | - |
+| Input | J8-1 A+/H1 (G431 PB6) | Flywheel encoder A |
+| Input | J8-2 B+/H2 (G431 PB7) | Flywheel encoder B |
+| Input | J8-3 Z+/H3 (G431 PB8) | Flywheel encoder X (index) |
+| Power | J8-4 5V (ESC output) | - (not connected) |
+| Power | J8-5 GND | Common GND |
 
 ### Heartbeat LED
 
@@ -140,4 +147,10 @@ Overhead: 8 bytes per frame.
   - SPI3: SCK PC10, MISO PC11, MOSI PC12 (AF6), CS on any GPIO.
 - **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (e.g. 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: `update()` runs every 5 ms, so at 2048 PPR (8192 counts per revolution) that allows 4 revolutions per call, i.e. 48000 rpm, far above the AMT103's 7500 rpm limit at this resolution.
 - **ESC UART:** keep the ESC daughterboard's R23/R24 removed (or the daughterboard snapped off) so the ST-LINK's virtual COM port does not share USART2 with the F4. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
-- **Open:** the ESC's FOC needs the flywheel encoder on its own J8 connector (A/B/Z on G431 PB6/PB7/PB8). If the F4 also reads it, both connect in parallel to the same AMT103 outputs.
+- **Flywheel encoder Y-cable:** the ESC's FOC needs the flywheel encoder on its J8 pads, and the F4 reads it too, so both connect in parallel to the same AMT103 outputs (see [Flywheel encoder](#flywheel-encoder-amt103)).
+  - **One supply only:** the encoder is powered from the Nucleo's 5 V, so it already runs on USB without 12 V. J8-4 (5V_ESC) stays unconnected, otherwise the ESC's 5 V regulator and the Nucleo's 5 V are tied together. GND goes to the Nucleo, the ESC (J8-5) and the encoder.
+  - **ESC input circuit:** each J8 signal has 1.8 kΩ in series, a 10 kΩ pull-up to 3.3 V, a BAT30K Schottky clamp to 3.3 V and 10 pF. This limits the 5 V encoder signals to 3.3 V for the G431.
+  - **Encoder load:** the AMT103 outputs may source at most 2 mA. With the ESC running, high draws about (5 V - 3.3 V - 0.3 V) / 1.8 kΩ ≈ 0.8 mA through the clamp, low sinks the pull-up current of 3.3 V / 11.8 kΩ ≈ 0.3 mA. The Nucleo inputs are high impedance. The Nucleo still sees a clean 5 V level.
+  - **ESC unpowered, Nucleo on:** each high output feeds up to (5 V - 0.3 V) / 1.8 kΩ ≈ 2.6 mA through the clamps into the ESC's unpowered 3.3 V rail, slightly above the 2 mA rating. Probably harmless, but do not leave it like that for long: switch on the ESC soon after the Nucleo.
+  - **ESC on, Nucleo off:** the pull-ups feed at most 0.3 mA per line into the unpowered encoder. Harmless, but the ESC sees no valid encoder signals, so the ESC firmware must keep the torque off and only do the electrical alignment after valid command frames from the Nucleo arrive.
+  - **Split point:** close to the ESC, so the stub to J8 stays short. The index (X → J8-3) is wired too, so the ESC firmware can find an absolute zero.
