@@ -6,7 +6,7 @@ Vorhandene Teile für das Inverted-Pendulum-Projekt (Stand: 2026-11-15).
 
 | # | Teil | Anzahl | Was es ist | Datenblatt / Doku |
 |---|------|:-----:|------------|-------------------|
-| 1 | iPower **GM4108H-120T** Gimbal Motor (RobotShop RB-Ifl-16) | 2 | BLDC-Gimbalmotor, 24N22P (11 Polpaare), 120 Windungen, ca. 11,1 Ω, Hohlwelle 8 mm ID, ca. 125 g | [RobotShop](https://eu.robotshop.com/products/ipower-gbm4108h-120t-gimbal-motor) · [iFlight](https://iflight-rc.eu/products/gm4108h-120t-gimbal-motor) |
+| 1 | iPower **GM4108H-120T** Gimbal Motor (RobotShop RB-Ifl-16) | 2 | BLDC-Gimbalmotor, 24N22P (11 Polpaare), 120 Windungen, ca. 11,1 Ω, Hohlwelle 8 mm ID, ca. 125 g | [RobotShop](https://eu.robotshop.com/products/ipower-gbm4108h-120t-gimbal-motor) · [iFlight](https://iflight-rc.eu/products/gm4108h-120t-gimbal-motor) · [Herstellerangaben (lokal)](datasheets/GM4108H-120T_specs.md) |
 | 2 | ST **B-G431B-ESC1** | 2 | ESC-Discovery-Kit: STM32G431CB, Gate-Treiber L6387, MOSFETs STL180N6F7; FOC-fähig (ST Motor Control SDK, SimpleFOC) | [User Manual UM2516 (lokal)](datasheets/UM2516_B-G431B-ESC1_user_manual.pdf) · [MCU-Datenblatt STM32G431CB (lokal)](datasheets/STM32G431CB_datasheet.pdf) · [Schaltplan MB1419 C01 (lokal)](electronics/esc1_board_g431cbu6_c01/schematics/mb1419-g431cbu6-c01_schematic.pdf) · [Produktseite](https://www.st.com/en/evaluation-tools/b-g431b-esc1.html) |
 | 3 | Same Sky (ex CUI) **AMT103-V** | 2 | Kapazitiver Inkremental-Encoder, A/B + Index, Auflösung per DIP-Schalter einstellbar, mit Hülsen für verschiedene Wellendurchmesser | [Datenblatt AMT10 (lokal)](datasheets/AMT10_datasheet.pdf) · [Original](https://www.sameskydevices.com/product/resource/amt10.pdf) · [Serienseite](https://www.sameskydevices.com/product/motion-and-control/rotary-encoders/incremental/modular/amt10-series) |
 | 4 | Raspberry Pi **Pico W** (SC0918) | 1 | RP2040-Board (2× Cortex-M0+) mit 2,4-GHz-WLAN/Bluetooth | [Pico W Datenblatt (lokal)](datasheets/Pico-W_datasheet.pdf) · [RP2040 Datenblatt (lokal)](datasheets/RP2040_datasheet.pdf) · [Originale](https://datasheets.raspberrypi.com/) |
@@ -48,7 +48,7 @@ Teile 8 und 9 werden mit dem FreeCAD-Skript [bottom_swingup_lid.py](mechanics/ca
 
 ## Hinweise
 
-- **GM4108H:** Die Händlerseiten widersprechen sich bei der Leerlaufdrehzahl (RobotShop 1025–1089 rpm, iFlight 513–567 rpm). Ein offizielles Datenblatt von iFlight gibt es nicht; den Wert besser selbst messen.
+- **GM4108H:** Die Händlerseiten widersprechen sich bei der Leerlaufdrehzahl (RobotShop 1025–1089 rpm, iFlight 513–567 rpm). Ein offizielles Datenblatt von iFlight gibt es nicht. Die Angaben aus dem iFlight-Shop stehen in [GM4108H-120T_specs.md](datasheets/GM4108H-120T_specs.md). Den Wert besser selbst messen.
 - **BMX160:** Ein offizielles Bosch-Datenblatt ist nicht mehr direkt verfügbar. Die verlinkte Kopie ist Rev. 1.1 (Mai 2018), Dokument BST-BMX160-DS000-11.
 - **R4-2RS statt 688:** Die Achse ist auf die 1/4"-Bohrung der R4-2RS angepasst (gedruckt statt Alurohr). Die Basis ist die Originalversion mit Lagersitzen für 16 mm Außendurchmesser. Die R4-2RS sind mit 15,88 mm etwas kleiner und sitzen dadurch leicht locker. Beim Zusammenbau prüfen, ob sie spielfrei sitzen.
 - **Motor-Lochbild:** Das Original nutzt eine ältere Version des GM4108 (Rotor: 2 Schrauben auf 15,5-mm-Quadrat). Der Pendelarm ist angepasst. Für das Schwungrad gibt es die angepasste Version (Teil 10) für den Rotor des GM4108H-120T (4× M3, Lochkreis Ø 30, gemessen).
