@@ -1,0 +1,88 @@
+from pendulum_telemetry.protocol import (TYPE_LOG, TYPE_TELEMETRY_V2, FrameParser, SeqTracker,
+                                         TelemetryV2, VelocityEstimator, counts_to_deg, crc16_ccitt,
+                                         encode_frame)
+
+SAMPLE = TelemetryV2(123456, -5, 8192, 100, 0, 0x01, 2048, 200)
+
+
+def feed_in_chunks(parser, stream, size=7):
+    frames = []
+    for i in range(0, len(stream), size):
+        frames += parser.feed(stream[i:i + size])
+    return frames
+
+
+def test_crc_check_value():
+    assert crc16_ccitt(b"123456789") == 0x29B1
+
+
+def test_telemetry_roundtrip():
+    assert len(SAMPLE.encode()) == 25
+    assert TelemetryV2.decode(SAMPLE.encode()) == SAMPLE
+
+
+def test_telemetry_degrees_use_the_ppr_from_the_frame():
+    sample = TelemetryV2(0, 4 * 2048 // 4, -4 * 200, 0, 0, 0, 2048, 200)
+    assert sample.pend_deg == 90.0   # a quarter turn at 2048 PPR
+    assert sample.fly_deg == -360.0  # one turn backwards at 200 PPR
+    assert counts_to_deg(-200, 200) == -90.0
+
+
+def test_parser_recovers_from_junk_corruption_and_false_sync():
+    payload = SAMPLE.encode()
+    good = [encode_frame(TYPE_TELEMETRY_V2, s, payload) for s in range(3)]
+    log = encode_frame(TYPE_LOG, 3, b"hello")
+    corrupt = bytearray(encode_frame(TYPE_TELEMETRY_V2, 4, payload))
+    corrupt[10] ^= 0xFF
+    false_sync = b"\x00\xA5\x5A\x03"  # telemetry header with a wrong length byte (0xA5)
+    stream = b"junk" + good[0] + false_sync + good[1] + bytes(corrupt) + good[2] + log
+
+    parser = FrameParser()
+    frames = feed_in_chunks(parser, stream)
+
+    assert [f.seq for f in frames] == [0, 1, 2, 3]
+    assert TelemetryV2.decode(frames[0].payload) == SAMPLE
+    assert frames[3].type == TYPE_LOG and frames[3].payload == b"hello"
+    assert parser.crc_errors >= 1
+    assert parser.false_syncs >= 1
+
+
+def test_false_sync_of_unknown_type_only_delays_decoding():
+    parser = FrameParser()
+    late = encode_frame(TYPE_TELEMETRY_V2, 9, SAMPLE.encode())
+    assert parser.feed(b"\xA5\x5A\x7F\x40" + late) == []  # type 0x7F announcing 64 bytes
+    frames = parser.feed(b"\x00" * 64)  # more stream data arrives
+    assert [f.seq for f in frames] == [9]
+
+
+def test_velocity_estimator_constant_speed_and_timestamp_wrap():
+    est = VelocityEstimator(window_s=0.05)
+    t0 = 0xFFFFFFFF - 20_000  # timestamps wrap during the test
+    results = []
+    for k in range(40):  # 200 Hz, 1 count per frame at 200 PPR -> 0.45 deg / 5 ms = 90 deg/s
+        results.append(est.update((t0 + k * 5000) & 0xFFFFFFFF, k, 200))
+    assert results[:10] == [None] * 10  # window (50 ms = 10 frames) not filled yet
+    assert all(abs(v - 90.0) < 1e-9 for v in results[10:])
+
+
+def test_velocity_estimator_resolves_below_one_count_per_frame():
+    est = VelocityEstimator(window_s=0.05)
+    v = None
+    for k in range(20):  # 1 count every 2 frames -> 45 deg/s, invisible frame by frame
+        v = est.update(k * 5000, k // 2, 200)
+    assert abs(v - 45.0) < 5.0
+
+
+def test_velocity_estimator_window_zero_differences_consecutive_frames():
+    est = VelocityEstimator(window_s=0)
+    assert est.update(0, 0, 200) is None  # no previous sample yet
+    # 1 count every 2 frames: frame-by-frame speed jumps between 90 and 0 deg/s
+    values = [est.update(k * 5000, k // 2, 200) for k in range(1, 7)]
+    assert values == [0.0, 90.0, 0.0, 90.0, 0.0, 90.0]
+
+
+def test_seq_tracker_counts_gaps_across_wraparound():
+    tracker = SeqTracker()
+    for seq in [0xFFFE, 0xFFFF, 0x0002]:  # 0x0000 and 0x0001 missing
+        tracker.update(seq)
+    assert tracker.lost == 2

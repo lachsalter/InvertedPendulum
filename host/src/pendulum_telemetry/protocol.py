@@ -1,0 +1,184 @@
+"""Host protocol of the pendulum firmware (see firmware/main/spec.md, "Host protocol").
+
+Frame: sync 0xA5 0x5A | type u8 | len u8 | seq u16 | payload | crc16 (little-endian).
+CRC-16/CCITT-FALSE over type..payload.
+
+    parser = FrameParser()
+    for frame in parser.feed(chunk_of_bytes):
+        if frame.type == TYPE_TELEMETRY_V2:
+            sample = TelemetryV2.decode(frame.payload)
+            sample.pend_deg, sample.fly_deg
+
+The encoder resolutions (PPR) come with every telemetry frame, so the host has no copy
+of its own that could drift from the firmware.
+"""
+import binascii
+import struct
+from collections import deque
+from dataclasses import dataclass
+
+SYNC = b"\xA5\x5A"
+HEADER = struct.Struct("<BBH")  # type, len, seq (after the sync word)
+CRC_SIZE = 2
+
+# 0x01: telemetry v1, retired (no PPR fields)
+TYPE_LOG = 0x02
+TYPE_TELEMETRY_V2 = 0x03
+
+# Payload length of types with a fixed size: a header announcing anything else is a
+# false sync and is rejected immediately instead of waiting for len bytes.
+FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25}
+
+
+def counts_to_deg(counts: int, ppr: int) -> float:
+    """Convert raw x4 encoder counts to degrees (unbounded, multiple turns accumulate)."""
+    return counts * 360.0 / (4 * ppr)
+
+
+def crc16_ccitt(data: bytes) -> int:
+    """CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR."""
+    return binascii.crc_hqx(data, 0xFFFF)
+
+
+@dataclass
+class Frame:
+    type: int
+    seq: int
+    payload: bytes
+
+
+@dataclass
+class TelemetryV2:
+    t_us: int
+    pend_counts: int
+    fly_counts: int
+    pend_idx_counts: int
+    fly_idx_counts: int
+    flags: int
+    pend_ppr: int
+    fly_ppr: int
+
+    FORMAT = struct.Struct("<IiiiiBHH")  # 25 bytes
+
+    @classmethod
+    def decode(cls, payload: bytes) -> "TelemetryV2":
+        return cls(*cls.FORMAT.unpack(payload))
+
+    def encode(self) -> bytes:
+        return self.FORMAT.pack(self.t_us, self.pend_counts, self.fly_counts,
+                                self.pend_idx_counts, self.fly_idx_counts, self.flags,
+                                self.pend_ppr, self.fly_ppr)
+
+    @property
+    def pend_index_seen(self) -> bool:
+        return bool(self.flags & 0x01)
+
+    @property
+    def fly_index_seen(self) -> bool:
+        return bool(self.flags & 0x02)
+
+    @property
+    def pend_deg(self) -> float:
+        return counts_to_deg(self.pend_counts, self.pend_ppr)
+
+    @property
+    def fly_deg(self) -> float:
+        return counts_to_deg(self.fly_counts, self.fly_ppr)
+
+
+class FrameParser:
+    """Incremental frame parser: feed arbitrary byte chunks, get complete, CRC-checked frames.
+
+    On a CRC mismatch the candidate frame is discarded and the search resumes one byte
+    after its sync word, so a false sync inside a payload costs nothing but a re-scan.
+    A false sync of a fixed-length type with the wrong len is rejected right away; one
+    of an unknown type only delays decoding until its announced length has arrived.
+    """
+
+    def __init__(self):
+        self._buf = bytearray()
+        self.crc_errors = 0
+        self.false_syncs = 0  # headers rejected for a length that does not fit their type
+        self.skipped_bytes = 0  # bytes discarded while searching for a sync word
+
+    def feed(self, data: bytes) -> list[Frame]:
+        self._buf += data
+        frames = []
+        while True:
+            start = self._buf.find(SYNC)
+            if start < 0:
+                # keep a trailing 0xA5, it may be the first half of the next sync word
+                keep = 1 if self._buf[-1:] == SYNC[:1] else 0
+                self.skipped_bytes += len(self._buf) - keep
+                del self._buf[:len(self._buf) - keep]
+                break
+            if start:
+                self.skipped_bytes += start
+                del self._buf[:start]
+
+            if len(self._buf) < len(SYNC) + HEADER.size:
+                break
+            ftype, length, seq = HEADER.unpack_from(self._buf, len(SYNC))
+            if FIXED_LENGTH.get(ftype, length) != length:
+                self.false_syncs += 1
+                del self._buf[:1]  # resume the search after this sync byte
+                continue
+            total = len(SYNC) + HEADER.size + length + CRC_SIZE
+            if len(self._buf) < total:
+                break
+
+            body = bytes(self._buf[len(SYNC):total - CRC_SIZE])
+            (crc,) = struct.unpack_from("<H", self._buf, total - CRC_SIZE)
+            if crc16_ccitt(body) != crc:
+                self.crc_errors += 1
+                del self._buf[:1]  # resume the search after this sync byte
+                continue
+
+            frames.append(Frame(ftype, seq, body[HEADER.size:]))
+            del self._buf[:total]
+        return frames
+
+
+class VelocityEstimator:
+    """Speed from raw counts by differencing over a sliding time window.
+
+    One count at a short frame interval is a large speed step (flywheel: 0.45 deg per count,
+    so 90 deg/s at 5 ms), so the difference is taken across the oldest sample that is at
+    least window_s old: resolution 360 / (4 * ppr * window_s) deg/s, delay ~window_s / 2.
+    window_s = 0 differences consecutive samples (no averaging beyond one frame).
+    """
+
+    def __init__(self, window_s: float = 0.05):
+        self.window_us = int(window_s * 1e6)
+        self._samples = deque()  # (t_us, counts)
+
+    def update(self, t_us: int, counts: int, ppr: int) -> float | None:
+        """Add a sample and return the speed in deg/s, or None until the window is filled."""
+        self._samples.append((t_us, counts))
+        # Drop samples as long as the next-oldest one still spans the full window
+        while len(self._samples) > 2 and ((t_us - self._samples[1][0]) & 0xFFFFFFFF) >= self.window_us:
+            self._samples.popleft()
+        t0, c0 = self._samples[0]
+        dt_us = (t_us - t0) & 0xFFFFFFFF  # t_us wraps after 2^32 us
+        if dt_us == 0 or dt_us < self.window_us:
+            return None
+        return counts_to_deg(counts - c0, ppr) / (dt_us * 1e-6)
+
+
+class SeqTracker:
+    """Counts frames lost on the link from gaps in the 16-bit sequence number."""
+
+    def __init__(self):
+        self.last = None
+        self.lost = 0
+
+    def update(self, seq: int):
+        if self.last is not None:
+            self.lost += (seq - self.last - 1) & 0xFFFF
+        self.last = seq
+
+
+def encode_frame(ftype: int, seq: int, payload: bytes) -> bytes:
+    """Build a frame like the firmware does (for tests and simulations)."""
+    body = HEADER.pack(ftype, len(payload), seq & 0xFFFF) + payload
+    return SYNC + body + struct.pack("<H", crc16_ccitt(body))
