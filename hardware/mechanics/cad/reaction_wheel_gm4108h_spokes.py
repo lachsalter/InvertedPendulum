@@ -1,18 +1,16 @@
-# FreeCAD-Skript: Schwungrad für iPower GM4108H-120T, Varianten mit Speichen
-#   reaction_wheel_gm4108h_thin     : 4 gerade, schmale Speichen
+# FreeCAD-Skript: Schwungrad für iPower GM4108H-120T mit 4 konischen Speichen
 #   reaction_wheel_gm4108h_tapered  : 4 Speichen, nach außen breiter werdend
 # Aufruf (im Ordner cad/):
 #   freecadcmd -c "__file__='<pfad>/reaction_wheel_gm4108h_spokes.py'; exec(open(__file__, encoding='utf-8').read())"
 #
-# Gleiche Schnittstelle wie reaction_wheel_gm4108h (Nabe, Schrauben, Kranz), aber statt der zwei
-# breiten Flügel N schmale, gerade Speichen. Koordinaten: Achse = y, Motor-Anlagefläche bei y = 6,
+# Nabe mit 4× M3-Senkung für den Rotor, 4 Speichen, Kranz Ø160. Koordinaten: Achse = y, Motor-Anlagefläche bei y = 6,
 # Außenseite (Druckbett, alles bündig) bei y = -6.
 import os, math, FreeCAD as App, Part, Mesh
 V = App.Vector
 HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else os.getcwd()
 OUT_STL = os.path.join(HERE, "..", "stl")
 
-# ---- Schnittstelle Motor (wie Hauptversion) ----
+# ---- Schnittstelle Motor ----
 Y_MOTOR     = 6.0                  # Anlagefläche Rotor
 SCREW_L, SCREW_IN_MOTOR = 16.0, 4.0
 Y_BED       = Y_MOTOR - (SCREW_L - SCREW_IN_MOTOR)   # -6: Kopfoberseite = Außenfläche
@@ -22,7 +20,7 @@ HUB_R       = 20.0                 # Nabe Ø40
 CENTER_R    = 7.0                  # Mittelloch Ø14 (Hohlwelle Ø10 frei)
 CLEAR_R, CSK_TOP_R = 1.7, 3.5      # Ø3,4 / Senkung Ø7,0 90°
 
-# ---- Kranz (wie Original) ----
+# ---- Kranz ----
 RIM_RO = 80.0                      # Kranz außen Ø160 (Innenradius und Höhe je Variante)
 MOTOR_H, ARM_GAP_MIN = 23.0, 1.5
 
@@ -30,7 +28,6 @@ MOTOR_H, ARM_GAP_MIN = 23.0, 1.5
 N_SPOKES    = 4
 SPOKE_ANGLES = [45 + i * 360.0 / N_SPOKES for i in range(N_SPOKES)]  # zwischen den Schrauben
 VARIANTS    = {                    # Name: (Speichenbreite an der Nabe, am Kranz, Kranz-Innenradius, Kranzhöhe) in mm
-    "reaction_wheel_gm4108h_thin":    (6.0, 6.0, 75.0, 30.0),
     "reaction_wheel_gm4108h_tapered": (6.0, 18.0, 72.0, 26.0),   # Kranz 8 mm dick, 4 mm kürzer zum Arm hin
 }
 SPOKE_T     = 5.0                  # Dicke (axial), wie die Flügel im Original
