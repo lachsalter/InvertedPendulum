@@ -2,7 +2,41 @@
 
 Pin map for the NUCLEO-F446RE (STM32F446RE, LQFP64).
 
-## Flywheel encoder (AMT103)
+## Wiring diagram
+
+```mermaid
+%%{init: {"flowchart": {"curve": "step", "rankSpacing": 30}}}%%
+flowchart LR
+    PC["Host PC"]
+    %% The empty lines make the Nucleo box tall, so every line meets it at a right angle.
+    %% The &nbsp; line makes it wide, so each line leaves it close to its target's height
+    %% and the bends of neighbouring lines (e.g. pendulum encoder and heartbeat LED) stay apart.
+    NUC["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br><br><br><br><br><br><br>NUCLEO-F446RE<br>STM32F446RE<br><br><br><br><br><br><br><br>"]
+    ENCP["AMT103<br>pendulum encoder"]
+    LED["Heartbeat LED"]
+    IMU["BMX160 IMU"]
+    PSU["12 V supply"]
+    ESC["B-G431B-ESC1<br>motor controller"]
+    ENCF["AMT103<br>flywheel encoder"]
+    MOT["GM4108H-120T<br>flywheel motor"]
+
+    PC <-->|"USB: ST-LINK VCP<br>USART2 PA2/PA3, 115200 Bd"| NUC
+    NUC <-->|"5 V, GND<br>A/B/X → PA6/PA7/PB0<br>TIM3 CH1/CH2/CH3"| ENCP
+    NUC -->|"PA0, TIM2_CH1"| LED
+    NUC -.-|"I2C or SPI (open)"| IMU
+    NUC <-->|"USART1<br>PA9 TX → J3-3 RX<br>PA10 RX ← J3-2 TX"| ESC
+    NUC <-->|"5 V, GND<br>A/B/X → PB6/PB7/PB8<br>TIM4 CH1/CH2/CH3"| ENCF
+    PSU ==>|"12 V, GND"| ESC
+    ESC ==>|"phases U/V/W"| MOT
+    ENCF ---|"shaft"| MOT
+    ENCF -.->|"A/B/Z → J8, parallel (open)"| ESC
+```
+
+Thick lines carry motor power, thin lines signals (the encoders also get 5 V and GND from the Nucleo), dashed lines are still open. All GNDs are tied to a common ground. Pin details are in [Pinout](#pinout).
+
+## Pinout
+
+### Flywheel encoder (AMT103)
 
 | Type | Pins naming | Connected to |
 | --- | --- | --- |
@@ -12,7 +46,7 @@ Pin map for the NUCLEO-F446RE (STM32F446RE, LQFP64).
 | Output | B | TIM4_CH2, PB7 (AF2) |
 | Output | X | TIM4_CH3, PB8 (AF2) |
 
-## Pendulum encoder (AMT103)
+### Pendulum encoder (AMT103)
 
 | Type | Pins naming | Connected to |
 | --- | --- | --- |
@@ -22,7 +56,7 @@ Pin map for the NUCLEO-F446RE (STM32F446RE, LQFP64).
 | Output | B | TIM3_CH2, PA7 (AF2) |
 | Output | X | TIM3_CH3, PB0 (AF2) |
 
-## Flywheel motor controller (B-G431B-ESC1)
+### Flywheel motor controller (B-G431B-ESC1)
 
 | Type | Pins naming | Connected to |
 | --- | --- | --- |
@@ -32,7 +66,7 @@ Pin map for the NUCLEO-F446RE (STM32F446RE, LQFP64).
 | Input | UART2_RX (J3 pin 3, G431 PB4) | USART1_TX, PA9 (AF7) |
 | Input | PWM (J3 pin 4, G431 PA15) | - |
 
-## Heartbeat LED
+### Heartbeat LED
 
 | Type | Pins naming | Connected to |
 | --- | --- | --- |
