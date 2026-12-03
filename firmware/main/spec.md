@@ -94,7 +94,7 @@ Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°).
 
 ## Host protocol
 
-Binary frames from the F4 to the host PC over USART2 (Nucleo ST-LINK virtual COM port), 115200 Bd 8N1. All multi-byte values are little-endian.
+Binary frames between the F4 and the host PC over USART2 (Nucleo ST-LINK virtual COM port), 115200 Bd 8N1, in both directions: telemetry and log from the F4, commands from the PC. All multi-byte values are little-endian.
 
 ### Frame
 
@@ -111,31 +111,42 @@ Overhead: 8 bytes per frame.
 
 **CRC-16/CCITT-FALSE:** polynomial 0x1021, init 0xFFFF, no reflection, no final XOR. Check value for the ASCII string `123456789`: 0x29B1. Python: `binascii.crc_hqx(data, 0xFFFF)`.
 
-**Receiver:** search for the sync word, read type/len/seq, wait for the payload and CRC, verify the CRC. On a mismatch, discard the frame and resume the search at the byte after the sync word. Unknown types are skipped using len. For types with a fixed payload length (telemetry v2: 25), a header with a different len is a false sync and is rejected right away, without waiting for len bytes.
+**Receiver:** search for the sync word, read type/len/seq, wait for the payload and CRC, verify the CRC. On a mismatch, discard the frame and resume the search at the byte after the sync word. Unknown types are skipped using len. For types with a fixed payload length (all except the log), a header with a different len is a false sync and is rejected right away, without waiting for len bytes. The F4 parses the commands with the same rules (`firmware/common/packet.hpp`).
 
 ### Frame types
 
-| Type | Name | Rate | Payload |
-| --- | --- | --- | --- |
-| 0x01 | (retired) | - | Telemetry v1, replaced by v2 |
-| 0x02 | Log | on event | ASCII text, no terminator |
-| 0x03 | Telemetry v2 | 200 Hz | Encoder raw values and resolutions, see below (25 bytes) |
-| 0x04 | ESC status | 50 Hz | Relayed state of the flywheel ESC and link health, see below (19 bytes) |
+| Type | Direction | Name | Rate | Payload |
+| --- | --- | --- | --- | --- |
+| 0x01 | F4 → PC | (retired) | - | Telemetry v1, replaced by v2 |
+| 0x02 | F4 → PC | Log | on event | ASCII text, no terminator |
+| 0x03 | F4 → PC | (retired) | - | Telemetry v2 (encoders only, 200 Hz), replaced by v3; the host still decodes it for old recordings |
+| 0x04 | F4 → PC | ESC status | 50 Hz | Relayed state of the flywheel ESC and link health, see below (19 bytes) |
+| 0x05 | F4 → PC | Telemetry v3 | 100 Hz | Encoders and balance controller, see below (42 bytes) |
+| 0x20 | PC → F4 | Set gains | command | k1..k4, see [Commands](#commands-pc--f4) (16 bytes) |
+| 0x21 | PC → F4 | Arm | command | 0 disarm, 1 arm (1 byte) |
+| 0x22 | PC → F4 | Zero | command | none (0 bytes) |
 
-### Telemetry v2 (type 0x03)
+### Telemetry v3 (type 0x05)
+
+One snapshot of a 1 kHz control step, every 10th step.
 
 | Offset | Type | Field | Description |
 | --- | --- | --- | --- |
 | 0 | uint32 | t_us | TIM5 timestamp of the sample in µs, wraps after ~71.6 min |
 | 4 | int32 | pend_counts | Pendulum encoder position in counts (x4), since power-up |
 | 8 | int32 | fly_counts | Flywheel encoder position in counts (x4), since power-up |
-| 12 | int32 | pend_idx_counts | Pendulum position at the last index pulse |
-| 16 | int32 | fly_idx_counts | Flywheel position at the last index pulse |
-| 20 | uint8 | flags | bit 0: pendulum index seen, bit 1: flywheel index seen |
-| 21 | uint16 | pend_ppr | Pendulum encoder resolution in PPR (currently 2048) |
-| 23 | uint16 | fly_ppr | Flywheel encoder resolution in PPR (currently 2048) |
+| 12 | uint16 | pend_ppr | Pendulum encoder resolution in PPR (currently 2048) |
+| 14 | uint16 | fly_ppr | Flywheel encoder resolution in PPR (currently 2048) |
+| 16 | float32 | theta | Pendulum angle from upright in rad, wrapped to ±π; valid once zeroed (flag bit 2) |
+| 20 | float32 | theta_dot | Pendulum speed in rad/s (20 ms window) |
+| 24 | float32 | phi | Wheel angle relative to the pendulum in rad, 0 at the last capture |
+| 28 | float32 | phi_dot | Wheel speed relative to the pendulum in rad/s (20 ms window) |
+| 32 | float32 | tau | Torque command −K x in N·m (0 unless balancing) |
+| 36 | float32 | u_q | Voltage setpoint sent to the ESC in V, after feed-forward and limit |
+| 40 | uint8 | mode | 0 OFF, 1 ARMED, 2 BALANCING, see [Balance controller](#balance-controller) |
+| 41 | uint8 | flags | bit 0: pendulum index seen, bit 1: flywheel index seen, bit 2: zeroed, bit 3: u_q saturated |
 
-33 bytes per frame; at 200 Hz that is 6.6 kB/s, a bit more than half of what 115200 Bd can carry. Counts per revolution: 4 x PPR from the frame, i.e. 8192 for both encoders at 2048 PPR, see [Pinout](#pinout). The index counts are only valid once the corresponding flag is set.
+50 bytes per frame, 5 kB/s at 100 Hz. Counts per revolution: 4 x PPR from the frame, i.e. 8192 for both encoders at 2048 PPR, see [Pinout](#pinout). theta, phi and their speeds are in the controller's sign convention: both encoders count in the same direction (positive u_q turns the wheel negative).
 
 ### ESC status (type 0x04)
 
@@ -152,7 +163,41 @@ Relayed from the status frames the ESC sends to the F4 (see [`../esc/spec.md`](.
 | 13 | uint32 | status_rx | Status frames received from the ESC since power-up |
 | 17 | uint16 | link_errors | Frames on the ESC link rejected (CRC errors and false syncs) since power-up |
 
-27 bytes per frame, 1.35 kB/s at 50 Hz. Together with the telemetry the host link carries about 8 kB/s, 70 % of 115200 Bd.
+27 bytes per frame, 1.35 kB/s at 50 Hz. Together with the telemetry the host link carries about 6.4 kB/s, 55 % of 115200 Bd.
+
+### Commands (PC → F4)
+
+The F4 ignores the sequence number of commands and confirms them with a log line. Rejected commands are answered with a log line giving the reason.
+
+| Type | Command | Payload | Effect |
+| --- | --- | --- | --- |
+| 0x20 | Set gains | 4 × float32: k1, k2, k3, k4 | New K for τ = −(k1 θ + k2 θ̇ + k3 φ + k4 φ̇), SI units (N·m/rad, N·m/(rad/s)). Applied in the next control step, also while balancing. Rejected if a value is not finite. Log: `gains k1 … k4 …`. |
+| 0x21 | Arm | uint8: 0 disarm, 1 arm | Arm: needs the zero; requests an ESC fault reset, mode ARMED. Disarm: mode OFF, ESC disabled. |
+| 0x22 | Zero | none | The pendulum hangs at rest: this position becomes θ = ±180°, upright is half a turn away. Only in mode OFF. Not stored: needed after every reset of the F4. |
+
+The defaults (gains from `simulation/`, see [Balance controller](#balance-controller)) are compiled in, so the F4 balances without a PC connected once it is zeroed and armed. The host sends commands with `pendulum-telemetry --zero / --gains / --arm / --disarm` or the buttons of `pendulum-telemetry-gui`.
+
+## Balance controller
+
+`BalanceController` (`Core/Inc/balance_controller.hpp`) runs every millisecond, after the encoders are read. Model and design: [`control.md`](../../control.md) and [`simulation/`](../../simulation/README.md).
+
+1. **State:** θ = pendulum counts − zero, wrapped to ±half a turn; φ = flywheel counts − reference at the last capture. θ̇ and φ̇ are count differences over 20 ms (moving average, resolution 0.04 rad/s, delay 10 ms; why 20 ms: simulation README, "Velocity window").
+2. **Torque:** τ = −K x with x = (θ, θ̇, φ, φ̇). Default K (1 kHz, `pendulum-lqr --w-theta-deg 1 --w-phi 50`): −5.8832, −0.30644, −0.0018831, −0.0072725. With the default Bryson weights (−2.7372, −0.28594, −0.0063202, −0.0082646) it balanced but oscillated by ±1.7° at 0.5 Hz: a limit cycle from dry friction in the pivot (the simulation reproduces it with 5× the friction measured from the swing decay). The stiffer angle weight and the weaker wheel-position weight suppress it.
+3. **Voltage** (motor model from [`measurements/README.md`](../../measurements/README.md)): v = τ / c + k_e φ̇ + u_0 · ramp(φ̇), with c = 0.033 N·m/V, k_e = 0.138 V/(rad/s), u_0 = 0.12 V; ramp(φ̇) = φ̇ / 0.5 rad/s, limited to ±1 (sign without chatter at standstill).
+4. **Setpoint:** u_q = −v (positive u_q turns the wheel negative), limited to ±6 V, the ESC's voltage limit. Flag bit 3 when limited.
+5. **Wind-up:** φ is limited to ±10 rad; beyond that the φ reference follows the wheel.
+
+| Mode | ESC | Leaves when |
+| --- | --- | --- |
+| OFF (0) | enable = 0 | Arm command (only once zeroed) → ARMED |
+| ARMED (1) | enable = 1, u_q = 0 V: the ESC aligns first if it has not yet, then runs at 0 V | ESC in RUN, \|θ\| < 8° and \|φ̇\| < 5 rad/s → BALANCING (φ reference set) |
+| BALANCING (2) | enable = 1, u_q from the controller | \|θ\| > 25° → ARMED (fallen); u_q saturated for 0.5 s without a break → ARMED (released). Lifting it back into the capture range engages again. |
+
+Any mode other than OFF goes to OFF when the ESC link is lost (no status for 50 ms) or the ESC reports FAULT (ignored for 100 ms after arming, while the fault reset is in flight).
+
+**Procedure:** pendulum hanging at rest → Zero → Arm (the ESC aligns: the wheel turns briefly) → lift the pendulum towards upright and let go before it engages (within 8°): a hand still holding it after engagement uses up the wheel's speed range within about 0.1 s. At 0 V in ARMED, a turning wheel is braked by its short-circuited windings.
+
+**Why 6 V, 3° and the release** (first tests, December 2026): with 3 V the wheel's speed range ends at about 21 rad/s, where the back-EMF cancels the whole voltage and the motor has no torque left. Engaging at up to 10° with a hand still holding the pendulum used that range up within 0.1 s: the hand took the reaction torque, the wheel ran at its limit, u_q stayed at −3 V and φ wound up to 800 rad, while the pendulum stood still at 0.2° by pivot friction. To slow the wheel, the controller first has to lean the pendulum, which needs torque it no longer had. The simulation (`hold_s`) reproduces this: at 6 V a hand may hold the pendulum about 100 ms after engaging at 3°, 200 ms at 1°; at 3 V about half that. A controller stuck in saturation now gives up after 0.5 s instead of spinning indefinitely.
 
 ## Notes
 
@@ -164,7 +209,7 @@ Relayed from the status frames the ESC sends to the F4 (see [`../esc/spec.md`](.
   - I2C3: SCL PA8, SDA PC9 (AF4).
   - SPI2: SCK PB13, MISO PB14, MOSI PB15 (AF5), CS on any GPIO, e.g. PB12.
   - SPI3: SCK PC10, MISO PC11, MOSI PC12 (AF6), CS on any GPIO.
-- **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (e.g. 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: `update()` runs every 5 ms, so at 2048 PPR (8192 counts per revolution) that allows 4 revolutions per call, i.e. 48000 rpm, far above the AMT103's 7500 rpm limit at this resolution.
+- **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (e.g. 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: `update()` runs every 1 ms, so at 2048 PPR (8192 counts per revolution) that allows 4 revolutions per call, i.e. 240000 rpm, far above the AMT103's 7500 rpm limit at this resolution.
 - **ESC UART:** the ESC's USART2 RX line PB4 (J3-3) is also driven by the ST-LINK on the ESC's daughterboard (R23/R24). The ESC's normal build therefore receives on PA15 (J3-4, the unused drone PWM input, USART2_RX on AF7), and J3-3 stays unconnected. The daughterboard stays on for flashing and R23/R24 stay fitted; its ST-LINK only listens on the ESC's TX line PB3. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
 - **Flywheel encoder Y-cable:** the ESC's FOC needs the flywheel encoder on its J8 pads, and the F4 reads it too, so both connect in parallel to the same AMT103 outputs (see [Flywheel encoder](#flywheel-encoder-amt103)).
   - **One supply only:** the encoder is powered from the Nucleo's 5 V, so it already runs on USB without 12 V. J8-4 (5V_ESC) stays unconnected, otherwise the ESC's 5 V regulator and the Nucleo's 5 V are tied together. GND goes to the Nucleo, the ESC (J8-5) and the encoder.

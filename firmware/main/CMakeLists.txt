@@ -48,6 +48,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/app.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/balance_controller.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/encoder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_handlers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/esc_client.cpp
@@ -66,6 +67,11 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+)
+
+# printf with floats for the log lines (newlib-nano leaves it out by default)
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
+    -u _printf_float
 )
 
 # Remove wrong libob.a library dependency when using cpp files

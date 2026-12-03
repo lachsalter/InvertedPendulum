@@ -88,6 +88,41 @@ def test_seq_tracker_counts_gaps_across_wraparound():
     assert tracker.lost == 2
 
 
+def test_telemetry_v3_roundtrip_and_decode_telemetry():
+    from pendulum_telemetry.protocol import TYPE_TELEMETRY_V3, TelemetryV3, decode_telemetry
+    s = TelemetryV3(t_us=42, pend_counts=4096, fly_counts=-2048, pend_ppr=2048, fly_ppr=2048,
+                    theta=0.25, theta_dot=-0.5, phi=1.5, phi_dot=2.0, tau=0.125, u_q=-1.5,
+                    mode=2, flags=0b1101)
+    payload = s.encode()
+    assert len(payload) == 42
+    frames = FrameParser().feed(encode_frame(TYPE_TELEMETRY_V3, 1, payload) + encode_frame(TYPE_LOG, 2, b"x"))
+    decoded = decode_telemetry(frames[0])
+    assert decoded == s  # all float values are exact in float32
+    assert decoded.mode_name == "BALANCING"
+    assert decoded.zeroed and decoded.saturated and decoded.pend_index_seen and not decoded.fly_index_seen
+    assert decoded.pend_deg == 180.0 and decoded.fly_deg == -90.0
+    assert decode_telemetry(frames[1]) is None
+    v2 = decode_telemetry(FrameParser().feed(encode_frame(TYPE_TELEMETRY_V2, 3, SAMPLE.encode()))[0])
+    assert v2 == SAMPLE
+
+
+def test_command_frames():
+    import struct
+
+    import pytest
+
+    from pendulum_telemetry.protocol import TYPE_ARM, TYPE_SET_GAINS, TYPE_ZERO, arm_frame, set_gains_frame, zero_frame
+    frames = FrameParser().feed(set_gains_frame([-2.5, -0.25, -0.0625, -0.125]) + arm_frame(True)
+                                + arm_frame(False) + zero_frame())
+    assert [f.type for f in frames] == [TYPE_SET_GAINS, TYPE_ARM, TYPE_ARM, TYPE_ZERO]
+    assert struct.unpack("<4f", frames[0].payload) == (-2.5, -0.25, -0.0625, -0.125)
+    assert [f.payload for f in frames[1:]] == [b"\x01", b"\x00", b""]
+    with pytest.raises(ValueError):
+        set_gains_frame([1.0, float("nan"), 0.0, 0.0])
+    with pytest.raises(ValueError):
+        set_gains_frame([1.0, 2.0, 3.0])
+
+
 def test_esc_status_roundtrip_and_summary():
     from pendulum_telemetry.protocol import TYPE_ESC_STATUS, EscStatus
     st = EscStatus(esc_state=4, esc_faults=0b0100_0001, link=0b11, vbus_mv=12050,

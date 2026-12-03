@@ -1,18 +1,42 @@
-"""Command line client: read frames from the Nucleo's virtual COM port and decode them.
+"""Command line client: read frames from the Nucleo's virtual COM port, decode them, send commands.
 
     pendulum-telemetry COM11                      print decoded frames
     pendulum-telemetry COM11 --stats 5            only statistics after 5 s
     pendulum-telemetry COM11 --csv out.csv --seconds 10
+    pendulum-telemetry COM11 --zero               pendulum hangs at rest: set the angle zero
+    pendulum-telemetry COM11 --gains -2.74 -0.286 -0.0063 -0.0083 --arm
+    pendulum-telemetry COM11 --disarm
+
+Commands are sent once after the port is opened, in the order zero, gains, arm/disarm;
+the F4 confirms them with log lines. The F4 keeps balancing when this program exits.
 """
 import argparse
 import csv
+import math
 import sys
 import time
 
 import serial
 
-from .protocol import (TYPE_ESC_STATUS, TYPE_LOG, TYPE_TELEMETRY_V2, EscStatus, FrameParser, SeqTracker,
-                       TelemetryV2, VelocityEstimator)
+from .protocol import (TYPE_ESC_STATUS, TYPE_LOG, EscStatus, FrameParser, SeqTracker, TelemetryV3, VelocityEstimator,
+                       arm_frame, decode_telemetry, set_gains_frame, zero_frame)
+
+CSV_HEADER = ["t_us", "pend_counts", "fly_counts", "pend_ppr", "fly_ppr", "theta", "theta_dot", "phi", "phi_dot",
+              "tau", "u_q", "mode", "flags"]
+
+
+def _print_sample(seq: int, s, fly_dps):
+    if isinstance(s, TelemetryV3):
+        flags = (("Z" if s.zeroed else "-") + ("S" if s.saturated else "-")
+                 + ("P" if s.pend_index_seen else "-") + ("F" if s.fly_index_seen else "-"))
+        print(f"#{seq:5d} t={s.t_us / 1e6:10.6f} s  {s.mode_name:<9} "
+              f"theta={math.degrees(s.theta):+8.2f} deg {math.degrees(s.theta_dot):+8.1f} deg/s  "
+              f"phi={s.phi:+8.2f} rad {s.phi_dot:+7.2f} rad/s  tau={s.tau:+7.4f} N m  u_q={s.u_q:+6.2f} V  "
+              f"pend={s.pend_counts:8d} fly={s.fly_counts:8d}  {flags}")
+    else:  # telemetry v2 from older firmware
+        fly_text = f"{fly_dps:8.1f}" if fly_dps is not None else f"{'-':>8}"
+        print(f"#{seq:5d} t={s.t_us / 1e6:10.6f} s  pend={s.pend_counts:8d} ({s.pend_deg:9.2f} deg)  "
+              f"fly={s.fly_counts:8d} ({s.fly_deg:10.2f} deg, {fly_text} deg/s)  v2")
 
 
 def main():
@@ -22,48 +46,60 @@ def main():
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--seconds", type=float, default=None, help="stop after this time")
     ap.add_argument("--stats", type=float, metavar="SECONDS", help="only print statistics after SECONDS")
-    ap.add_argument("--csv", help="write telemetry samples (raw counts and PPR) to this CSV file")
+    ap.add_argument("--csv", help="write telemetry samples to this CSV file")
     ap.add_argument("--vel-window", type=float, default=0.05, metavar="SECONDS",
-                    help="time window for the flywheel speed (default 0.05 s)")
+                    help="time window for the flywheel speed of v2 frames (default 0.05 s)")
+    cmd = ap.add_argument_group("commands to the F4")
+    cmd.add_argument("--zero", action="store_true", help="pendulum hangs at rest: take it as theta = 180 deg")
+    cmd.add_argument("--gains", type=float, nargs=4, metavar=("K1", "K2", "K3", "K4"),
+                     help="LQR gains in SI units (as printed by pendulum-lqr)")
+    arm = cmd.add_mutually_exclusive_group()
+    arm.add_argument("--arm", action="store_true", help="arm: balance once the pendulum is within 8 deg")
+    arm.add_argument("--disarm", action="store_true")
     args = ap.parse_args()
+
+    commands = []
+    if args.zero:
+        commands.append(zero_frame())
+    if args.gains:
+        commands.append(set_gains_frame(args.gains))
+    if args.arm or args.disarm:
+        commands.append(arm_frame(args.arm))
 
     duration = args.stats if args.stats else args.seconds
     parser, seq = FrameParser(), SeqTracker()
     fly_vel = VelocityEstimator(args.vel_window)
     last_esc_line, last_esc_time = None, 0.0
     counts = {}
+    n_tel = 0
     first_t = last_t = None
     writer = None
     csv_file = open(args.csv, "w", newline="") if args.csv else None
     if csv_file:
         writer = csv.writer(csv_file)
-        writer.writerow(["t_us", "pend_counts", "fly_counts", "pend_idx_counts", "fly_idx_counts", "flags",
-                         "pend_ppr", "fly_ppr"])
+        writer.writerow(CSV_HEADER)
 
     t_end = time.time() + duration if duration else None
     try:
         with serial.Serial(args.port, args.baud, timeout=0.1) as ser:
             ser.reset_input_buffer()
+            for frame in commands:
+                ser.write(frame)
             while t_end is None or time.time() < t_end:
                 for f in parser.feed(ser.read(4096)):
                     seq.update(f.seq)
                     counts[f.type] = counts.get(f.type, 0) + 1
-                    if f.type == TYPE_TELEMETRY_V2:
-                        s = TelemetryV2.decode(f.payload)
+                    s = decode_telemetry(f)
+                    if s is not None:
+                        n_tel += 1
                         first_t = s.t_us if first_t is None else first_t
                         last_t = s.t_us
-                        if writer:
-                            writer.writerow([s.t_us, s.pend_counts, s.fly_counts,
-                                             s.pend_idx_counts, s.fly_idx_counts, s.flags,
-                                             s.pend_ppr, s.fly_ppr])
+                        if writer and isinstance(s, TelemetryV3):
+                            writer.writerow([s.t_us, s.pend_counts, s.fly_counts, s.pend_ppr, s.fly_ppr,
+                                             s.theta, s.theta_dot, s.phi, s.phi_dot, s.tau, s.u_q, s.mode, s.flags])
                         fly_dps = fly_vel.update(s.t_us, s.fly_counts, s.fly_ppr)
                         if not args.stats:
-                            fly_dps_text = f"{fly_dps:8.1f}" if fly_dps is not None else f"{'-':>8}"
-                            print(f"#{f.seq:5d} t={s.t_us / 1e6:10.6f} s  "
-                                  f"pend={s.pend_counts:8d} ({s.pend_deg:9.2f} deg)  "
-                                  f"fly={s.fly_counts:8d} ({s.fly_deg:10.2f} deg, {fly_dps_text} deg/s)  "
-                                  f"idx={'P' if s.pend_index_seen else '-'}"
-                                  f"{'F' if s.fly_index_seen else '-'}")
+                            _print_sample(f.seq, s, fly_dps)
                     elif f.type == TYPE_ESC_STATUS:
                         line = EscStatus.decode(f.payload).summary()
                         changed = line.split('  rx ')[0] != (last_esc_line or '').split('  rx ')[0]
@@ -80,7 +116,6 @@ def main():
         if csv_file:
             csv_file.close()
 
-    n_tel = counts.get(TYPE_TELEMETRY_V2, 0)
     span = ((last_t - first_t) & 0xFFFFFFFF) / 1e6 if n_tel > 1 else 0.0
     rate = (n_tel - 1) / span if span > 0 else 0.0
     print(f"frames: {sum(counts.values())} (telemetry {n_tel}, esc {counts.get(TYPE_ESC_STATUS, 0)}, log {counts.get(TYPE_LOG, 0)}), "

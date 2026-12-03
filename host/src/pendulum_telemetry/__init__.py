@@ -1,8 +1,12 @@
 """Host-side tools for the inverted pendulum firmware."""
-from .protocol import (TYPE_ESC_STATUS, TYPE_LOG, TYPE_TELEMETRY_V2, EscStatus, Frame, FrameParser, SeqTracker, TelemetryV2,
-                       VelocityEstimator, counts_to_deg, crc16_ccitt, encode_frame)
+from .protocol import (MODES, TYPE_ARM, TYPE_ESC_STATUS, TYPE_LOG, TYPE_SET_GAINS, TYPE_TELEMETRY_V2, TYPE_TELEMETRY_V3,
+                       TYPE_ZERO, EscStatus, Frame, FrameParser, SeqTracker, TelemetryV2, TelemetryV3, VelocityEstimator,
+                       arm_frame, counts_to_deg, crc16_ccitt, decode_telemetry, encode_frame, set_gains_frame,
+                       zero_frame)
 
 __all__ = [
-    "TYPE_ESC_STATUS", "TYPE_LOG", "TYPE_TELEMETRY_V2", "EscStatus", "Frame", "FrameParser", "SeqTracker", "TelemetryV2",
-    "VelocityEstimator", "counts_to_deg", "crc16_ccitt", "encode_frame",
+    "MODES", "TYPE_ARM", "TYPE_ESC_STATUS", "TYPE_LOG", "TYPE_SET_GAINS", "TYPE_TELEMETRY_V2", "TYPE_TELEMETRY_V3",
+    "TYPE_ZERO", "EscStatus", "Frame", "FrameParser", "SeqTracker", "TelemetryV2", "TelemetryV3", "VelocityEstimator",
+    "arm_frame", "counts_to_deg", "crc16_ccitt", "decode_telemetry", "encode_frame", "set_gains_frame",
+    "zero_frame",
 ]

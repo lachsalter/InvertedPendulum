@@ -41,7 +41,7 @@ import serial
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from esc_ke_step import Console, align, status  # noqa: E402
-from pendulum_telemetry.protocol import TYPE_TELEMETRY_V2, FrameParser, TelemetryV2  # noqa: E402
+from pendulum_telemetry.protocol import FrameParser, decode_telemetry  # noqa: E402
 
 # Measured values (control.md, "Messwerte")
 J_DEFAULT = 0.00249      # I_p + I_w, kg m^2
@@ -75,9 +75,9 @@ class Telemetry(threading.Thread):
         parser = FrameParser()
         while self.running:
             for f in parser.feed(self.ser.read(4096)):
-                if f.type != TYPE_TELEMETRY_V2:
+                s = decode_telemetry(f)  # v3 (100 Hz) or v2 (200 Hz, older firmware)
+                if s is None:
                     continue
-                s = TelemetryV2.decode(f.payload)
                 with self.lock:
                     self.rows.append((time.time(), s.t_us, s.pend_counts, s.fly_counts,
                                       s.pend_ppr, s.fly_ppr, self.marker))
@@ -102,7 +102,7 @@ def wait_still(tel, log, still_s=1.5, max_counts=2, timeout_s=40.0):
     while time.time() < t_end:
         time.sleep(0.25)
         rows = tel.recent(still_s)
-        if len(rows) < still_s * 150:  # telemetry at 200 Hz
+        if len(rows) < still_s * 75:  # at least 3/4 of the 100 Hz telemetry (v3)
             continue
         pend = [r[2] for r in rows]
         fly = [r[3] for r in rows]

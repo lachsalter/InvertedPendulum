@@ -5,14 +5,17 @@ CRC-16/CCITT-FALSE over type..payload.
 
     parser = FrameParser()
     for frame in parser.feed(chunk_of_bytes):
-        if frame.type == TYPE_TELEMETRY_V2:
-            sample = TelemetryV2.decode(frame.payload)
+        sample = decode_telemetry(frame)     # TelemetryV3 (or V2 from old recordings), else None
+        if sample:
             sample.pend_deg, sample.fly_deg
+
+    ser.write(set_gains_frame([-2.74, -0.286, -0.0063, -0.0083]))   # commands to the F4
 
 The encoder resolutions (PPR) come with every telemetry frame, so the host has no copy
 of its own that could drift from the firmware.
 """
 import binascii
+import math
 import struct
 from collections import deque
 from dataclasses import dataclass
@@ -21,14 +24,22 @@ SYNC = b"\xA5\x5A"
 HEADER = struct.Struct("<BBH")  # type, len, seq (after the sync word)
 CRC_SIZE = 2
 
+# F4 -> PC
 # 0x01: telemetry v1, retired (no PPR fields)
 TYPE_LOG = 0x02
-TYPE_TELEMETRY_V2 = 0x03
+TYPE_TELEMETRY_V2 = 0x03  # retired in the firmware, still decoded for old recordings
 TYPE_ESC_STATUS = 0x04
+TYPE_TELEMETRY_V3 = 0x05
+
+# PC -> F4
+TYPE_SET_GAINS = 0x20
+TYPE_ARM = 0x21
+TYPE_ZERO = 0x22
 
 # Payload length of types with a fixed size: a header announcing anything else is a
 # false sync and is rejected immediately instead of waiting for len bytes.
-FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19}
+FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19, TYPE_TELEMETRY_V3: 42,
+                TYPE_SET_GAINS: 16, TYPE_ARM: 1, TYPE_ZERO: 0}
 
 
 def counts_to_deg(counts: int, ppr: int) -> float:
@@ -85,6 +96,78 @@ class TelemetryV2:
     @property
     def fly_deg(self) -> float:
         return counts_to_deg(self.fly_counts, self.fly_ppr)
+
+
+MODES = {0: "OFF", 1: "ARMED", 2: "BALANCING"}
+
+
+@dataclass
+class TelemetryV3:
+    """Encoders and balance controller, one snapshot of a control step (100 Hz)."""
+    t_us: int
+    pend_counts: int
+    fly_counts: int
+    pend_ppr: int
+    fly_ppr: int
+    theta: float       # rad, from upright (valid once zeroed)
+    theta_dot: float   # rad/s
+    phi: float         # rad, wheel relative to the pendulum, 0 at the last capture
+    phi_dot: float     # rad/s
+    tau: float         # N m, -K x
+    u_q: float         # V, setpoint sent to the ESC
+    mode: int
+    flags: int
+
+    FORMAT = struct.Struct("<IiiHHffffffBB")  # 42 bytes
+
+    @classmethod
+    def decode(cls, payload: bytes) -> "TelemetryV3":
+        return cls(*cls.FORMAT.unpack(payload))
+
+    def encode(self) -> bytes:
+        return self.FORMAT.pack(self.t_us, self.pend_counts, self.fly_counts, self.pend_ppr, self.fly_ppr,
+                                self.theta, self.theta_dot, self.phi, self.phi_dot, self.tau, self.u_q,
+                                self.mode, self.flags)
+
+    @property
+    def pend_index_seen(self) -> bool:
+        return bool(self.flags & 0x01)
+
+    @property
+    def fly_index_seen(self) -> bool:
+        return bool(self.flags & 0x02)
+
+    @property
+    def zeroed(self) -> bool:
+        return bool(self.flags & 0x04)
+
+    @property
+    def saturated(self) -> bool:
+        return bool(self.flags & 0x08)
+
+    @property
+    def mode_name(self) -> str:
+        return MODES.get(self.mode, f"?{self.mode}")
+
+    @property
+    def pend_deg(self) -> float:
+        return counts_to_deg(self.pend_counts, self.pend_ppr)
+
+    @property
+    def fly_deg(self) -> float:
+        return counts_to_deg(self.fly_counts, self.fly_ppr)
+
+
+def decode_telemetry(frame: "Frame") -> "TelemetryV3 | TelemetryV2 | None":
+    """Telemetry sample of a frame (v3, or v2 from older firmware), None for other types.
+
+    Both have t_us, pend_counts, fly_counts, pend_ppr, fly_ppr, pend_deg and fly_deg.
+    """
+    if frame.type == TYPE_TELEMETRY_V3:
+        return TelemetryV3.decode(frame.payload)
+    if frame.type == TYPE_TELEMETRY_V2:
+        return TelemetryV2.decode(frame.payload)
+    return None
 
 
 ESC_STATES = {0: "BOOT", 1: "WAIT_HOST", 2: "ALIGN", 3: "IDLE", 4: "RUN", 5: "FAULT"}
@@ -230,6 +313,26 @@ class SeqTracker:
 
 
 def encode_frame(ftype: int, seq: int, payload: bytes) -> bytes:
-    """Build a frame like the firmware does (for tests and simulations)."""
+    """Build a frame like the firmware does (commands to the F4, tests, simulations)."""
     body = HEADER.pack(ftype, len(payload), seq & 0xFFFF) + payload
     return SYNC + body + struct.pack("<H", crc16_ccitt(body))
+
+
+# ---------------------------------------------------------------- commands PC -> F4
+# The F4 ignores the sequence number of commands; it answers with log lines.
+
+def set_gains_frame(k, seq: int = 0) -> bytes:
+    """K = (k1, k2, k3, k4) in SI units, tau = -(k1 theta + k2 theta_dot + k3 phi + k4 phi_dot)."""
+    k = [float(v) for v in k]
+    if len(k) != 4 or not all(math.isfinite(v) for v in k):
+        raise ValueError("need four finite gains")
+    return encode_frame(TYPE_SET_GAINS, seq, struct.pack("<4f", *k))
+
+
+def arm_frame(on: bool, seq: int = 0) -> bytes:
+    return encode_frame(TYPE_ARM, seq, bytes([1 if on else 0]))
+
+
+def zero_frame(seq: int = 0) -> bytes:
+    """Pendulum hangs at rest: the F4 takes this position as theta = 180 deg."""
+    return encode_frame(TYPE_ZERO, seq, b"")

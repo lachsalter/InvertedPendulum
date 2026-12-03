@@ -1,17 +1,19 @@
 /**
  ******************************************************************************
  * @file    app.cpp
- * @brief   Application entry: heartbeat LED, both encoders, ESC link, telemetry to the PC
+ * @brief   Application entry: heartbeat LED, encoders, balance controller, ESC link, host link
  ******************************************************************************
  * - Heartbeat: TIM2 channel 1 in output-compare toggle mode drives PA0 (AF1)
  *   directly; the interrupt moves the compare value half a period ahead -> 1 Hz.
  * - Encoders: pendulum on TIM3 (PA6/PA7, index PB0), flywheel on TIM4
  *   (PB6/PB7, index PB8), see spec.md.
+ * - Control loop: 1 kHz on the SysTick, BalanceController (LQR state feedback, see
+ *   balance_controller.hpp) -> voltage setpoint for the ESC.
  * - Host link: USART2 (PA2/PA3) = Nucleo ST-LINK virtual COM port, 115200 8N1.
- *   Binary frames per spec.md "Host protocol": telemetry at 200 Hz, ESC status
- *   at 50 Hz, log text.
+ *   Binary frames per spec.md "Host protocol": telemetry v3 at 100 Hz, ESC status
+ *   at 50 Hz, log text; commands from the PC: gains, arm/disarm, zero.
  * - ESC link: USART1 (PA9 TX -> J3-4, PA10 RX <- J3-2), 1 Mbaud, one command per
- *   millisecond, see firmware/esc/spec.md. No controller yet: enable = 0.
+ *   millisecond, see firmware/esc/spec.md.
  * - Timestamps: TIM5 as free-running microsecond counter.
  *
  * CubeMX only provides HAL_Init, the clock setup and its peripheral init; the
@@ -21,6 +23,11 @@
  */
 
 #include "app.hpp"
+
+#include <cstdio>
+#include <cstring>
+
+#include "balance_controller.hpp"
 #include "com.hpp"
 #include "encoder.hpp"
 #include "hw.hpp"
@@ -34,7 +41,7 @@ namespace
 {
 constexpr uint32_t HEARTBEAT_TICK_HZ   = 10000u; // TIM2 tick after the 16-bit prescaler (90 MHz / 9000)
 constexpr uint32_t HEARTBEAT_TOGGLE    = 5000u;  // ticks, half of the 1 Hz period
-constexpr uint32_t TELEMETRY_PERIOD_MS = 5u;     // 200 Hz
+constexpr uint32_t TELEMETRY_PERIOD_MS = 10u;    // 100 Hz
 constexpr uint32_t ESC_STATUS_PERIOD_MS = 20u;   // 50 Hz
 constexpr uint32_t PENDULUM_PPR        = 2048u;  // AMT103 DIP switch 0000 (factory default)
 constexpr uint32_t FLYWHEEL_PPR        = 2048u;   // AMT103 DIP switch 0000 (factory default)
@@ -42,6 +49,7 @@ constexpr uint8_t  ENCODER_FILTER      = 8u;     // ICxF 1000: 6 samples at f_DT
 
 UARTCom host_uart({USART2, USART2_IRQn, 115200u, {GPIOA, 2, 7}, {GPIOA, 3, 7}});
 packet::PacketWriter frames(host_uart);
+packet::PacketParser host_commands(&host::command_length);
 
 UARTCom esc_uart({USART1, USART1_IRQn, esc::BAUD, {GPIOA, 9, 7}, {GPIOA, 10, 7}});
 EscClient esc_link(esc_uart);
@@ -50,6 +58,25 @@ Encoder pendulum({TIM3, {GPIOA, 6, 2}, {GPIOA, 7, 2}, {GPIOB, 0, 2},
                   4u * PENDULUM_PPR, false, ENCODER_FILTER});
 Encoder flywheel({TIM4, {GPIOB, 6, 2}, {GPIOB, 7, 2}, {GPIOB, 8, 2},
                   4u * FLYWHEEL_PPR, false, ENCODER_FILTER});
+
+// Measured values: measurements/README.md. Gains: `pendulum-lqr --w-theta-deg 1 --w-phi 50`
+// in simulation/ (1 kHz; stiffer angle, weaker wheel-position term than the default
+// weights, against the limit cycle from pivot friction), changeable with SET_GAINS.
+constexpr BalanceController::Config CONTROLLER_CONFIG{
+    4u * PENDULUM_PPR,
+    4u * FLYWHEEL_PPR,
+    0.033f,     // c = k_t / R, N m/V
+    0.138f,     // k_e, V/(rad/s)
+    0.12f,      // u_0, V
+    6.0f,       // voltage limit, V: same as the ESC's DEFAULT_LIMITS
+    0.1396f,    // capture: 8 deg (let go before it engages: a hand holding it uses up the wheel's speed range)
+    5.0f,       // capture only with the wheel slower than 5 rad/s
+    0.4363f,    // release (fallen): 25 deg
+    10.0f,      // phi limit, rad
+    500u,       // saturated 0.5 s in a row -> released
+    {-5.8832f, -0.30644f, -0.0018831f, -0.0072725f},
+};
+BalanceController controller(CONTROLLER_CONFIG);
 
 
 void heartbeat_init()
@@ -84,19 +111,85 @@ void heartbeat_init()
 }
 
 
+void log(const char* text)
+{
+    frames.send_text(static_cast<uint8_t>(host::Type::LOG), text);
+}
+
+
+void log_gains(const char* prefix)
+{
+    char line[96];
+    const float* k = controller.gains();
+    snprintf(line, sizeof(line), "%s k1 %.5g k2 %.5g k3 %.5g k4 %.5g", prefix, k[0], k[1], k[2], k[3]);
+    log(line);
+}
+
+
+// Commands from the PC, see spec.md "Commands (PC -> F4)"
+void service_host_commands()
+{
+    uint8_t buf[64];
+    size_t n;
+    while ((n = host_uart.rx_data(buf, sizeof(buf))) > 0)
+    {
+        host_commands.feed(buf, n);
+    }
+
+    packet::Frame frame;
+    while (host_commands.next(frame))
+    {
+        switch (static_cast<host::Type>(frame.type))
+        {
+            case host::Type::SET_GAINS:
+            {
+                float k[4];  // host::SetGains, copied out of the packed layout
+                static_assert(sizeof(k) == sizeof(host::SetGains), "SetGains is k1..k4");
+                memcpy(k, frame.payload, sizeof(k));  // length checked by the parser
+                if (controller.set_gains(k))
+                {
+                    log_gains("gains");
+                }
+                break;
+            }
+            case host::Type::ARM:
+            {
+                host::Arm a;
+                memcpy(&a, frame.payload, sizeof(a));
+                if (a.on) controller.arm();
+                else      controller.disarm();
+                break;
+            }
+            case host::Type::ZERO:
+                controller.zero();
+                break;
+            default:
+                break;  // unknown type
+        }
+    }
+}
+
+
 void send_telemetry(uint32_t t_us)
 {
-    host::TelemetryV2 t{};
+    host::TelemetryV3 t{};
     t.t_us = t_us;
     t.pend_counts = pendulum.counts();
     t.fly_counts = flywheel.counts();
-    t.pend_idx_counts = pendulum.index_counts();
-    t.fly_idx_counts = flywheel.index_counts();
-    t.flags = (pendulum.index_seen() ? host::FLAG_PEND_INDEX : 0u)
-            | (flywheel.index_seen() ? host::FLAG_FLY_INDEX : 0u);
     t.pend_ppr = PENDULUM_PPR;
     t.fly_ppr = FLYWHEEL_PPR;
-    frames.send(host::Type::TELEMETRY_V2, t);
+    t.theta = controller.theta();
+    t.theta_dot = controller.theta_dot();
+    t.phi = controller.phi();
+    t.phi_dot = controller.phi_dot();
+    t.tau = controller.tau();
+    t.u_q = controller.u_q();
+    t.mode = static_cast<uint8_t>(controller.mode());
+    t.flags = (pendulum.index_seen() ? host::FLAG_PEND_INDEX : 0u)
+            | (flywheel.index_seen() ? host::FLAG_FLY_INDEX : 0u)
+            | (controller.zeroed() ? host::FLAG_ZEROED : 0u)
+            | (controller.saturated() ? host::FLAG_SATURATED : 0u);
+    frames.send(host::Type::TELEMETRY_V3, t);
 }
 
 
@@ -143,8 +236,8 @@ extern "C" void run_app(void)
     pendulum.initialize();
     flywheel.initialize();
 
-    frames.send_text(static_cast<uint8_t>(host::Type::LOG),
-                     "InvertedPendulum firmware: NUCLEO-F446RE, telemetry v2 at 200 Hz, ESC link");
+    log("InvertedPendulum firmware: NUCLEO-F446RE, 1 kHz LQR, telemetry v3 at 100 Hz, ESC link");
+    log_gains("default gains");
 
     uint32_t last_ms = HAL_GetTick();
     uint32_t last_telemetry_ms = last_ms;
@@ -161,20 +254,32 @@ extern "C" void run_app(void)
         }
         last_ms = now_ms;
 
-        // ESC: read its status, send one command (enable = 0 until there is a controller)
-        esc_link.set_command(false, 0.0f);
+        const uint32_t now_us = timebase::now_us();
+        const float dt_s = static_cast<float>(now_us - last_us) * 1e-6f;
+        last_us = now_us;
+        pendulum.update(dt_s);
+        flywheel.update(dt_s);
+
+        service_host_commands();
+
+        // Control step on the ESC status of the previous millisecond, then one command to the ESC
+        controller.step({now_us, pendulum.counts(), flywheel.counts(),
+                         esc_link.link_ok(now_ms), static_cast<esc::State>(esc_link.status().state)});
+        if (controller.take_fault_reset())
+        {
+            esc_link.request_fault_reset();
+        }
+        esc_link.set_command(controller.esc_enable(), controller.u_q());
         esc_link.service(now_ms);
+
+        if (const char* event = controller.take_event())
+        {
+            log(event);
+        }
 
         if (now_ms - last_telemetry_ms >= TELEMETRY_PERIOD_MS)
         {
             last_telemetry_ms += TELEMETRY_PERIOD_MS;  // fixed schedule, no drift from late wake-ups
-
-            const uint32_t now_us = timebase::now_us();
-            const float dt_s = static_cast<float>(now_us - last_us) * 1e-6f;
-            last_us = now_us;
-
-            pendulum.update(dt_s);
-            flywheel.update(dt_s);
             send_telemetry(now_us);
         }
 
