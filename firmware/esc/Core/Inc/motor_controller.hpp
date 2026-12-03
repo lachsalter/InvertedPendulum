@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include "analog_monitor.hpp"
+#include "esc_protocol.hpp"
 #include "pwm3.hpp"
 #include "rotor_encoder.hpp"
 
@@ -28,14 +29,14 @@ class MotorController
         enum class State : uint8_t { BOOT, WAIT_HOST, ALIGN, IDLE, RUN, FAULT };
         enum class TorqueMode : uint8_t { VOLTAGE, CURRENT };
 
-        // Fault bits, as in the status frame of spec.md
-        static constexpr uint8_t FAULT_TIMEOUT      = 1u << 0;
-        static constexpr uint8_t FAULT_OVERVOLTAGE  = 1u << 1;
-        static constexpr uint8_t FAULT_UNDERVOLTAGE = 1u << 2;
-        static constexpr uint8_t FAULT_OVERTEMP     = 1u << 3;
-        static constexpr uint8_t FAULT_OVERCURRENT  = 1u << 4;
-        static constexpr uint8_t FAULT_ENCODER      = 1u << 5;
-        static constexpr uint8_t FAULT_OVERSPEED    = 1u << 6;
+        // Fault bits, as in the status frame (firmware/common/esc_protocol.hpp)
+        static constexpr uint8_t FAULT_TIMEOUT      = esc::FAULT_TIMEOUT;
+        static constexpr uint8_t FAULT_OVERVOLTAGE  = esc::FAULT_OVERVOLTAGE;
+        static constexpr uint8_t FAULT_UNDERVOLTAGE = esc::FAULT_UNDERVOLTAGE;
+        static constexpr uint8_t FAULT_OVERTEMP     = esc::FAULT_OVERTEMP;
+        static constexpr uint8_t FAULT_OVERCURRENT  = esc::FAULT_OVERCURRENT;
+        static constexpr uint8_t FAULT_ENCODER      = esc::FAULT_ENCODER;
+        static constexpr uint8_t FAULT_OVERSPEED    = esc::FAULT_OVERSPEED;
 
         struct Limits
         {
@@ -67,6 +68,9 @@ class MotorController
         void stop();                          // -> IDLE, outputs off (keeps the alignment)
         bool clear_fault();                   // FAULT -> IDLE
         void wait_for_host();                 // -> WAIT_HOST (normal build)
+        void host_connected();                // WAIT_HOST -> IDLE, on the first valid command
+        void host_lost();                     // IDLE -> WAIT_HOST, commands stopped while the motor is off
+        void timeout_fault();                 // ALIGN/RUN -> FAULT (timeout), commands stopped
         bool set_torque_mode(TorqueMode mode);
         void set_limits(const Limits& limits) { m_limits = limits; }
 
@@ -110,6 +114,14 @@ class MotorController
         void enter_fault(uint8_t fault);
         void set_state(State s);
 };
+
+// The status frame sends State as its numeric value
+static_assert(static_cast<uint8_t>(MotorController::State::BOOT)      == static_cast<uint8_t>(esc::State::BOOT), "state codes");
+static_assert(static_cast<uint8_t>(MotorController::State::WAIT_HOST) == static_cast<uint8_t>(esc::State::WAIT_HOST), "state codes");
+static_assert(static_cast<uint8_t>(MotorController::State::ALIGN)     == static_cast<uint8_t>(esc::State::ALIGN), "state codes");
+static_assert(static_cast<uint8_t>(MotorController::State::IDLE)      == static_cast<uint8_t>(esc::State::IDLE), "state codes");
+static_assert(static_cast<uint8_t>(MotorController::State::RUN)       == static_cast<uint8_t>(esc::State::RUN), "state codes");
+static_assert(static_cast<uint8_t>(MotorController::State::FAULT)     == static_cast<uint8_t>(esc::State::FAULT), "state codes");
 
 #endif
 #endif // MOTOR_CONTROLLER_HPP

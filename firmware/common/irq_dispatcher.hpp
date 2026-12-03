@@ -1,9 +1,7 @@
 #ifndef IRQ_DISPATCHER_H
 #define IRQ_DISPATCHER_H
 
-extern "C" {
-    #include "main.h"
-}
+#include "hw.hpp"
 
 /*
     Dispatcher functionality that bridges class context/scope with global interrupt handlers
@@ -21,15 +19,24 @@ extern "C" {
                Class* self = static_cast<Class*>(context);
                self->member_function();
            }
-    5) Add the weakly defined IRQ handler under "Delegated IRQ Handlers" in irq_displatcher.cpp if not already defined
+    5) Add the IRQ handler to the firmware's Core/Src/irq_handlers.cpp if not already defined;
+       it calls irq_dispatch(IRQn)
 
-    STM32F446: handlers that CubeMX generates in stm32f4xx_it.c (system exceptions and every
-    interrupt enabled in the .ioc) must not be defined again in irq_dispatcher.cpp. Either keep
-    the peripheral's interrupt disabled in CubeMX, or call irq_dispatcher from its USER CODE block.
+    Shared by both firmwares. The interrupt handlers themselves stay in each firmware's
+    irq_handlers.cpp: handlers that CubeMX generates in stm32xxxx_it.c (system exceptions
+    and every interrupt enabled in the .ioc) must not be defined there again.
 */
 
-#define IRQ_CONTEXT_REGISTRY_SIZE  (static_cast<uint32_t>(FMPI2C1_ER_IRQn) + 1)  // highest IRQn of the F446
+// Highest IRQn of the chip
+#if defined(STM32F446xx)
+#define IRQ_CONTEXT_REGISTRY_SIZE  (static_cast<uint32_t>(FMPI2C1_ER_IRQn) + 1)
+#elif defined(STM32G431xx)
+#define IRQ_CONTEXT_REGISTRY_SIZE  (static_cast<uint32_t>(FMAC_IRQn) + 1)
+#else
+#error "irq_dispatcher: add the highest IRQn of this chip"
+#endif
 
 void register_irq_handler(IRQn_Type irqn, void (*callback)(void*), void* context);
+void irq_dispatch(IRQn_Type irqn);  // call from the interrupt handler
 
 #endif

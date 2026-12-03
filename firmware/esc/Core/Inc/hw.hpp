@@ -110,6 +110,60 @@ inline void enable_clock(const USART_TypeDef* uart)
     (void)RCC->APB2ENR;
 }
 
+// ---------------------------------------------------------------- UART register access
+// Chip-specific part of the shared UARTCom (firmware/common/com.cpp).
+// STM32G4: ISR/RDR/TDR/ICR, FIFO mode off, FIFO-aware flag names.
+
+// 8N1, transmitter and receiver on, RX interrupt on (RXNEIE also covers an overrun)
+inline void uart_start(USART_TypeDef* uart, uint32_t brr)
+{
+    uart->CR1 = 0;  // UE = 0: BRR and the frame format may only change while disabled
+    uart->CR2 = 0;  // 1 stop bit
+    uart->CR3 = 0;  // no flow control, FIFO mode off
+    uart->BRR = brr;
+    uart->ICR = 0xFFFFFFFFu;  // clear stale error flags
+    uart->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE;
+    uart->CR1 |= USART_CR1_UE;
+    while (!(uart->ISR & USART_ISR_TEACK)) { __NOP(); }
+    while (!(uart->ISR & USART_ISR_REACK)) { __NOP(); }
+}
+
+inline void uart_stop(USART_TypeDef* uart)
+{
+    uart->CR1 &= ~(USART_CR1_RE | USART_CR1_TE | USART_CR1_RXNEIE_RXFNEIE | USART_CR1_TXEIE_TXFNFIE | USART_CR1_TCIE);
+}
+
+// A received byte is waiting. An overrun (ORE) is cleared here through ICR; the byte
+// in RDR is still valid and is read by uart_read().
+inline bool uart_rx_pending(USART_TypeDef* uart)
+{
+    if (uart->ISR & USART_ISR_ORE)
+    {
+        uart->ICR = USART_ICR_ORECF;
+    }
+    return uart->ISR & USART_ISR_RXNE_RXFNE;
+}
+inline uint8_t uart_read(USART_TypeDef* uart) { return static_cast<uint8_t>(uart->RDR); }
+inline bool uart_tx_empty(USART_TypeDef* uart) { return uart->ISR & USART_ISR_TXE_TXFNF; }
+inline bool uart_tx_complete(USART_TypeDef* uart) { return uart->ISR & USART_ISR_TC; }
+inline void uart_write(USART_TypeDef* uart, uint8_t byte) { uart->TDR = byte; }
+
+inline void uart_tx_irq(USART_TypeDef* uart, bool on)
+{
+    if (on) uart->CR1 |= USART_CR1_TXEIE_TXFNFIE;
+    else    uart->CR1 &= ~USART_CR1_TXEIE_TXFNFIE;
+}
+inline bool uart_tx_irq_enabled(USART_TypeDef* uart) { return uart->CR1 & USART_CR1_TXEIE_TXFNFIE; }
+
+// All UART interrupts off; returns the previous state for uart_irqs_restore()
+inline uint32_t uart_irqs_off(USART_TypeDef* uart)
+{
+    const uint32_t cr1 = uart->CR1;
+    uart->CR1 = cr1 & ~(USART_CR1_RXNEIE_RXFNEIE | USART_CR1_TXEIE_TXFNFIE | USART_CR1_TCIE);
+    return cr1;
+}
+inline void uart_irqs_restore(USART_TypeDef* uart, uint32_t state) { uart->CR1 = state; }
+
 }  // namespace hw
 
 #endif // HW_HPP

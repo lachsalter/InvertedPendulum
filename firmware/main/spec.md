@@ -24,7 +24,7 @@ flowchart LR
     NUC <-->|"5 V, GND<br>A/B/X → PA6/PA7/PB0<br>TIM3 CH1/CH2/CH3"| ENCP
     NUC -->|"PA0, TIM2_CH1"| LED
     NUC -.-|"I2C or SPI (open)"| IMU
-    NUC <-->|"USART1<br>PA9 TX → J3-3 RX<br>PA10 RX ← J3-2 TX"| ESC
+    NUC <-->|"USART1, 1 Mbaud<br>PA9 TX → J3-4 (G431 PA15)<br>PA10 RX ← J3-2 (G431 PB3)"| ESC
     NUC <-->|"5 V, GND<br>A/B/X → PB6/PB7/PB8<br>TIM4 CH1/CH2/CH3"| ENCF
     PSU ==>|"12 V, GND"| ESC
     ESC ==>|"phases U/V/W"| MOT
@@ -69,8 +69,8 @@ Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°).
 | Power | 12V | 12V |
 | Power | GND | Common GND |
 | Output | UART2_TX (J3 pin 2, G431 PB3) | USART1_RX, PA10 (AF7) |
-| Input | UART2_RX (J3 pin 3, G431 PB4) | USART1_TX, PA9 (AF7) |
-| Input | PWM (J3 pin 4, G431 PA15) | - |
+| Input | PWM pad (J3 pin 4, G431 PA15), used as UART2_RX | USART1_TX, PA9 (AF7) |
+| - | UART2_RX (J3 pin 3, G431 PB4) | - (not connected: the ESC's ST-LINK virtual COM port drives it) |
 | Input | J8-1 A+/H1 (G431 PB6) | Flywheel encoder A |
 | Input | J8-2 B+/H2 (G431 PB7) | Flywheel encoder B |
 | Input | J8-3 Z+/H3 (G431 PB8) | Flywheel encoder X (index) |
@@ -120,6 +120,7 @@ Overhead: 8 bytes per frame.
 | 0x01 | (retired) | - | Telemetry v1, replaced by v2 |
 | 0x02 | Log | on event | ASCII text, no terminator |
 | 0x03 | Telemetry v2 | 200 Hz | Encoder raw values and resolutions, see below (25 bytes) |
+| 0x04 | ESC status | 50 Hz | Relayed state of the flywheel ESC and link health, see below (19 bytes) |
 
 ### Telemetry v2 (type 0x03)
 
@@ -136,8 +137,26 @@ Overhead: 8 bytes per frame.
 
 33 bytes per frame; at 200 Hz that is 6.6 kB/s, a bit more than half of what 115200 Bd can carry. Counts per revolution: 4 x PPR from the frame, i.e. 8192 for both encoders at 2048 PPR, see [Pinout](#pinout). The index counts are only valid once the corresponding flag is set.
 
+### ESC status (type 0x04)
+
+Relayed from the status frames the ESC sends to the F4 (see [`../esc/spec.md`](../esc/spec.md#protocol-f4--esc)), plus the health of that link as seen by the F4.
+
+| Offset | Type | Field | Description |
+| --- | --- | --- | --- |
+| 0 | uint8 | esc_state | ESC state from its last status frame: BOOT 0, WAIT_HOST 1, ALIGN 2, IDLE 3, RUN 4, FAULT 5 |
+| 1 | uint8 | esc_faults | ESC fault bits: 0 timeout, 1 overvoltage, 2 undervoltage, 3 overtemperature, 4 overcurrent, 5 encoder, 6 overspeed |
+| 2 | uint8 | link | bit 0: link ok (status frame within the last 50 ms), bit 1: F4 sends enable |
+| 3 | uint16 | vbus_mv | ESC bus voltage in mV |
+| 5 | float32 | velocity | Flywheel speed from the ESC's encoder in rad/s |
+| 9 | float32 | i_q | Measured q-axis current in A (0 until the ESC has current sensing) |
+| 13 | uint32 | status_rx | Status frames received from the ESC since power-up |
+| 17 | uint16 | link_errors | Frames on the ESC link rejected (CRC errors and false syncs) since power-up |
+
+27 bytes per frame, 1.35 kB/s at 50 Hz. Together with the telemetry the host link carries about 8 kB/s, 70 % of 115200 Bd.
+
 ## Notes
 
+- **Clock:** internal HSI 16 MHz → PLL → 180 MHz (over-drive, 5 flash wait states), APB1 45 MHz (timers 90 MHz), APB2 90 MHz (timers 180 MHz). The Nucleo's HSE crystal (X3) is not populated. 180 MHz are needed for the 1 Mbaud ESC link: at the 16 MHz default the F4 had only 160 cycles per received byte and the ESC's status frames overran. Baud rates and timer prescalers are computed from the actual bus clocks at runtime.
 - **5 V encoder signals:** the AMT103 runs on 5 V and its outputs reach about 4.2 V. All encoder pins (PA6, PA7, PB0, PB6, PB7, PB8) are 5 V tolerant (FT) per the F446 datasheet pin table, as long as they are not in analog mode.
 - **TIM4 instead of TIM5 for the flywheel:** in this package TIM5 only exists on PA0-PA3, which collides with the heartbeat LED (PA0) and the Nucleo's virtual COM port (PA2/PA3). TIM4 is only available on PB6-PB9. TIM5 is still used, but only internally as the timestamp counter, without pins.
 - **Open: BMX160 IMU interface.** The BMX160 supports I2C and SPI. I2C1 is out (PB6/PB7 taken by TIM4, PB8 by the flywheel index). Free options per the F446 datasheet, all pins FT:
@@ -146,7 +165,7 @@ Overhead: 8 bytes per frame.
   - SPI2: SCK PB13, MISO PB14, MOSI PB15 (AF5), CS on any GPIO, e.g. PB12.
   - SPI3: SCK PC10, MISO PC11, MOSI PC12 (AF6), CS on any GPIO.
 - **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (e.g. 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: `update()` runs every 5 ms, so at 2048 PPR (8192 counts per revolution) that allows 4 revolutions per call, i.e. 48000 rpm, far above the AMT103's 7500 rpm limit at this resolution.
-- **ESC UART:** keep the ESC daughterboard's R23/R24 removed (or the daughterboard snapped off) so the ST-LINK's virtual COM port does not share USART2 with the F4. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
+- **ESC UART:** the ESC's USART2 RX line PB4 (J3-3) is also driven by the ST-LINK on the ESC's daughterboard (R23/R24). The ESC's normal build therefore receives on PA15 (J3-4, the unused drone PWM input, USART2_RX on AF7), and J3-3 stays unconnected. The daughterboard stays on for flashing and R23/R24 stay fitted; its ST-LINK only listens on the ESC's TX line PB3. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
 - **Flywheel encoder Y-cable:** the ESC's FOC needs the flywheel encoder on its J8 pads, and the F4 reads it too, so both connect in parallel to the same AMT103 outputs (see [Flywheel encoder](#flywheel-encoder-amt103)).
   - **One supply only:** the encoder is powered from the Nucleo's 5 V, so it already runs on USB without 12 V. J8-4 (5V_ESC) stays unconnected, otherwise the ESC's 5 V regulator and the Nucleo's 5 V are tied together. GND goes to the Nucleo, the ESC (J8-5) and the encoder.
   - **ESC input circuit:** each J8 signal has 1.8 kΩ in series, a 10 kΩ pull-up to 3.3 V, a BAT30K Schottky clamp to 3.3 V and 10 pF. This limits the 5 V encoder signals to 3.3 V for the G431. Parts per channel: A R74/R71/D17/C67, B R75/R72/D18/C68, Z R77/R73/D19/C69.

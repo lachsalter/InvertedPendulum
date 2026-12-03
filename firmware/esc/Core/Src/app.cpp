@@ -8,9 +8,11 @@
  * - TIM4: flywheel encoder on J8 (A/B/Z = PB6/PB7/PB8), Y-cable shared with the
  *   Nucleo, which also powers the encoder.
  * - ADC1: bus voltage (PA0) and board temperature (PB14).
- * - USART2 (PB3/PB4): J3 to the F4 and the daughterboard's ST-LINK virtual COM port.
+ * - USART2: TX PB3 (J3-2, also heard by the daughterboard's ST-LINK).
+ *   Normal build: RX on PA15 (J3-4), 1 Mbaud link to the F4 (EscLink): the F4
+ *   sends enable + setpoint every millisecond, the ESC answers with its status.
  *   Bench build (BENCH_MODE): text console at 115200 Bd over the virtual COM port.
- *   Normal build: WAIT_HOST, outputs off (F4 protocol not implemented yet).
+ *   Bench build: RX on PB4 (the ST-LINK's virtual COM port), console at 115200 Bd.
  * - PC6: status LED.
  *
  * CubeMX only provides HAL_Init, the clock setup (170 MHz from the 8 MHz crystal)
@@ -27,6 +29,9 @@
 #include "rotor_encoder.hpp"
 #ifdef BENCH_MODE
 #include "bench_console.hpp"
+#else
+#include "esc_link.hpp"
+#include "esc_protocol.hpp"
 #endif
 
 namespace
@@ -41,9 +46,11 @@ constexpr uint32_t PWM_HZ      = 25000;
 constexpr uint32_t DEADTIME_NS = 800;
 
 #ifdef BENCH_MODE
-constexpr uint32_t UART_BAUD = 115200;    // ST-LINK virtual COM port
+constexpr uint32_t UART_BAUD = 115200;            // ST-LINK virtual COM port
+constexpr GpioPin UART_RX{GPIOB, 4, 7};           // PB4: driven by the daughterboard's ST-LINK
 #else
-constexpr uint32_t UART_BAUD = 1000000;   // link to the F4, see spec.md
+constexpr uint32_t UART_BAUD = esc::BAUD;         // link to the F4, see spec.md
+constexpr GpioPin UART_RX{GPIOA, 15, 7};          // PA15 = J3-4 (drone PWM pad), USART2_RX on AF7
 #endif
 
 constexpr MotorController::Limits DEFAULT_LIMITS{
@@ -55,7 +62,7 @@ constexpr MotorController::Limits DEFAULT_LIMITS{
     70.0f,   // temp_max_c (ST: max sensor temperature 70 degC)
 };
 
-UARTCom uart({USART2, USART2_IRQn, UART_BAUD, {GPIOB, 3, 7}, {GPIOB, 4, 7}});
+UARTCom uart({USART2, USART2_IRQn, UART_BAUD, {GPIOB, 3, 7}, UART_RX, 3});  // priority 3: below the FOC loop
 
 Pwm3 pwm({TIM1,
           {{GPIOA, 8, 6}, {GPIOA, 9, 6}, {GPIOA, 10, 6}},    // UH, VH, WH
@@ -71,6 +78,8 @@ MotorController motor(pwm, encoder, analog, POLE_PAIRS, DEFAULT_LIMITS);
 
 #ifdef BENCH_MODE
 BenchConsole bench(uart, motor, analog);
+#else
+EscLink link(uart, motor, analog);
 #endif
 
 
@@ -103,6 +112,12 @@ extern "C" void run_app(void)
     encoder.initialize();
     pwm.initialize();
     motor.initialize();
+#ifndef BENCH_MODE
+    // CubeMX's MX_USART2_UART_Init maps USART2_RX to PB4. With PA15 also on USART2_RX,
+    // two pins would feed one input (undefined); PB4 is driven by the daughterboard's
+    // ST-LINK. Release it before the UART starts.
+    hw::configure_analog(GPIOB, 4);
+#endif
     uart.initialize();
 
 #ifdef BENCH_MODE
@@ -127,6 +142,8 @@ extern "C" void run_app(void)
         motor.service(dt_s);
 #ifdef BENCH_MODE
         bench.service(now_ms);
+#else
+        link.service(now_ms);
 #endif
         led_service(now_ms);
     }

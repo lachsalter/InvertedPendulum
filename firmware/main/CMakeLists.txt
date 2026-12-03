@@ -48,15 +48,19 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/app.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/com.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/encoder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_dispatcher.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/packet.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_handlers.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/esc_client.cpp
+    # Shared by both firmwares (firmware/common): UART, IRQ dispatcher, frame layer
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/com.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/irq_dispatcher.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/packet.cpp
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
 )
 
 # Add project symbols (macros)

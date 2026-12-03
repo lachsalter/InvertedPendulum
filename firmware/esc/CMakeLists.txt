@@ -53,17 +53,22 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/app.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/analog_monitor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/com.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_dispatcher.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_handlers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motor_controller.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/pwm3.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/rotor_encoder.cpp
     $<$<BOOL:${BENCH_MODE}>:${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/bench_console.cpp>
+    $<$<NOT:$<BOOL:${BENCH_MODE}>>:${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/esc_link.cpp>
+    # Shared by both firmwares (firmware/common): UART, IRQ dispatcher, frame layer
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/com.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/irq_dispatcher.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/packet.cpp
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
 )
 
 # Add project symbols (macros)

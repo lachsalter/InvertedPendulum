@@ -97,6 +97,48 @@ inline void enable_clock(const USART_TypeDef* uart)
     (void)RCC->APB2ENR;
 }
 
+// ---------------------------------------------------------------- UART register access
+// Chip-specific part of the shared UARTCom (firmware/common/com.cpp). STM32F4: SR/DR.
+
+// 8N1, transmitter and receiver on, RX interrupt on (RXNEIE also covers an overrun)
+inline void uart_start(USART_TypeDef* uart, uint32_t brr)
+{
+    uart->CR1 = 0;  // UE = 0 while the frame format changes
+    uart->CR2 = 0;  // 1 stop bit
+    uart->CR3 = 0;  // no flow control
+    uart->BRR = brr;
+    uart->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE;
+}
+
+inline void uart_stop(USART_TypeDef* uart)
+{
+    uart->CR1 &= ~(USART_CR1_RE | USART_CR1_TE | USART_CR1_RXNEIE | USART_CR1_TXEIE | USART_CR1_TCIE);
+}
+
+// A received byte is waiting. An overrun (ORE) is cleared by this SR read followed by
+// the DR read in uart_read(); the byte in DR is still valid.
+inline bool uart_rx_pending(USART_TypeDef* uart) { return uart->SR & (USART_SR_RXNE | USART_SR_ORE); }
+inline uint8_t uart_read(USART_TypeDef* uart) { return static_cast<uint8_t>(uart->DR); }
+inline bool uart_tx_empty(USART_TypeDef* uart) { return uart->SR & USART_SR_TXE; }
+inline bool uart_tx_complete(USART_TypeDef* uart) { return uart->SR & USART_SR_TC; }
+inline void uart_write(USART_TypeDef* uart, uint8_t byte) { uart->DR = byte; }
+
+inline void uart_tx_irq(USART_TypeDef* uart, bool on)
+{
+    if (on) uart->CR1 |= USART_CR1_TXEIE;
+    else    uart->CR1 &= ~USART_CR1_TXEIE;
+}
+inline bool uart_tx_irq_enabled(USART_TypeDef* uart) { return uart->CR1 & USART_CR1_TXEIE; }
+
+// All UART interrupts off; returns the previous state for uart_irqs_restore()
+inline uint32_t uart_irqs_off(USART_TypeDef* uart)
+{
+    const uint32_t cr1 = uart->CR1;
+    uart->CR1 = cr1 & ~(USART_CR1_RXNEIE | USART_CR1_TXEIE | USART_CR1_TCIE);
+    return cr1;
+}
+inline void uart_irqs_restore(USART_TypeDef* uart, uint32_t state) { uart->CR1 = state; }
+
 }  // namespace hw
 
 #endif // HW_HPP

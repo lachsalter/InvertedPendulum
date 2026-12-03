@@ -170,6 +170,40 @@ void MotorController::wait_for_host()
 }
 
 
+void MotorController::host_connected()
+{
+    __disable_irq();
+    if (m_state == State::WAIT_HOST)
+    {
+        set_state(State::IDLE);
+    }
+    __enable_irq();
+}
+
+
+void MotorController::host_lost()
+{
+    __disable_irq();
+    if (m_state == State::IDLE)
+    {
+        set_state(State::WAIT_HOST);
+    }
+    __enable_irq();
+}
+
+
+void MotorController::timeout_fault()
+{
+    __disable_irq();
+    if (m_state == State::ALIGN || m_state == State::RUN)
+    {
+        m_setpoint = 0.0f;
+        enter_fault(FAULT_TIMEOUT);
+    }
+    __enable_irq();
+}
+
+
 bool MotorController::set_torque_mode(TorqueMode mode)
 {
     if (mode == TorqueMode::CURRENT)
