@@ -135,7 +135,37 @@ Möglichkeiten, von einfach bis gut:
 
 Plan: Mit Spannungsmodus starten, für die endgültige Version auf Stromregelung wechseln.
 
+## Messwerte
+
+| Größe | Wert | Messung |
+|---|---|---|
+| $m g l$ | 0,221 N·m ($m l$ = 0,0225 kg·m) | Waage, siehe unten (3. 12. 2026) |
+| $I_p$ | ≈ 0,0022 kg·m² | Schwingungsdauer, siehe unten (3. 12. 2026) |
+| $I_w$ | ≈ 0,00032 kg·m² (berechnet) | Rad 0,00030 kg·m² aus dem G-Code (siehe [`hardware/README.md`](hardware/README.md)), Motorrotor geschätzt 0,00002 kg·m² |
+| $R$ | 4,8 Ω pro Phase | 9,6 Ω zwischen zwei Motoranschlüssen, siehe [`GM4108H-120T_specs.md`](hardware/datasheets/GM4108H-120T_specs.md) |
+
+**$m g l$:** Pendel komplett (Arm, Motor, Rad, Encoder), Arm waagerecht, Motorende auf einer Küchenwaage aufgelegt, genau unter der Motorachse. Die Waage zeigt 225 g. Der Hebelarm ist der Abstand Pendelachse–Motorachse, laut [`swing_arm.FCStd`](hardware/mechanics/cad/swing_arm.FCStd) 100 mm. Damit $m g l = 0{,}225\ \text{kg} \cdot 9{,}81\ \text{m/s}^2 \cdot 0{,}100\ \text{m}$. $m$ und $l$ einzeln werden nicht gebraucht, nur das Produkt. Aufschwingen von unten nach oben braucht die Energie $2 m g l \approx 0{,}44$ J.
+
+**$I_p$:** Motor aus, Pendel hängend auf etwa 60° anheben, loslassen und mit `pendulum-telemetry --csv` 20 s aufzeichnen (200 Hz). Auswertung:
+
+1. Winkel = `pend_counts` · 360° / (4 · `pend_ppr`); Ruhelage (Mittelwert nach dem Ausschwingen, 0,18°) abziehen.
+2. Aufwärts-Nulldurchgänge suchen, zwischen zwei Messpunkten linear interpoliert. Abstand zweier Durchgänge = eine Periode.
+3. Mit `fly_counts` prüfen, ob das Rad mitdreht.
+
+**Das Rad dreht mit:** Bei ausgeschaltetem Motor hält das Rastmoment des Gimbalmotors das Rad am Pendel fest, sobald die Ausschläge klein sind (hier ab etwa 6°: Radwinkel relativ zum Pendel konstant). Bei großen Ausschlägen rutscht es teilweise durch. Ein freies Rad gibt es also nicht; in der festgehaltenen Phase misst die Schwingung $I_p + I_w$. Die frühen Perioden (Rad teilweise frei) sind deshalb kürzer (0,646–0,656 s) und unbrauchbar.
+
+Ausgewertet sind vier Perioden mit festgehaltenem Rad und Ausschlägen von 6° bis 2,5° (Streuung ±0,4 %), $T = 0{,}668$ s:
+
+$$
+I_p + I_w = \frac{m g l\,T^2}{4\pi^2} = \frac{0{,}2207 \cdot 0{,}4462}{39{,}48}\ \text{kg·m}^2 = 0{,}00249\ \text{kg·m}^2,
+\qquad I_p \approx 0{,}00249 - 0{,}00032 \approx 0{,}0022\ \text{kg·m}^2 .
+$$
+
+Plausibel: Säße die ganze Masse an der Motorachse, wäre $I = m l \cdot 0{,}1\ \text{m} = 0{,}00225$ kg·m². Die Genauigkeit begrenzen $m g l$ (Waage, Auflagepunkt) und das nur berechnete $I_w$.
+
+**Dämpfung:** Pro Periode bleiben etwa 77 % des Ausschlags, gegen Ende nimmt er gleichmäßig um etwa 1,2° pro Periode ab (trockene Reibung: Lager, Rastmoment, Kabel). Nach etwa 8 s steht das Pendel.
+
 ## Nächste Schritte
 
-- Messen: $m$, $l$, $I_p$, $I_w$, $R$, $k_e$ (bzw. $k_t$).
+- Messen: $k_e$ (bzw. $k_t$); $I_w$ messen statt nur berechnen (Bench-Modus: Spannungssprung, Radbeschleunigung).
 - Modell aufstellen, $K$ per LQR berechnen (Python, `scipy` oder `control`), Werte des Originals als Plausibilitätscheck.
