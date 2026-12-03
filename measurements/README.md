@@ -73,14 +73,14 @@ Daten: [`2026-12-03_pendel_schwingung.csv`](2026-12-03_pendel_schwingung.csv)
 
 **Ergebnis:** Vier Perioden mit festgehaltenem Rad, Ausschläge 6° bis 2,5° (Fehler durch großen Ausschlag < 0,1 %), Streuung ±0,4 %, $T$ = 0,668 s:
 
-$$
+```math
 J = I_p + I_w = \frac{m g l\,T^2}{4\pi^2} = \frac{0{,}2207 \cdot 0{,}4462}{39{,}48}\ \text{kg·m}^2 = 0{,}00249\ \text{kg·m}^2,
 \qquad I_p = J - I_w = 0{,}00217\ \text{kg·m}^2 .
-$$
+```
 
 Plausibel: Säße die ganze Masse an der Motorachse, wäre $I = m l \cdot 0{,}1\ \text{m}$ = 0,00225 kg·m².
 
-**Dämpfung:** Pro Periode bleiben etwa 77 % des Ausschlags. Gegen Ende nimmt er gleichmäßig um etwa 1,2° pro Periode ab, typisch für trockene Reibung. Daraus folgt für das Pendellager (mit Kabeln) ein Reibmoment von etwa $0{,}021\ \text{rad} \cdot m g l / 4$ ≈ 0,0012 N·m (bei trockener Reibung sinkt der Ausschlag pro Periode um $4\,\tau_\text{Reibung} / (m g l)$). Nach etwa 8 s steht das Pendel.
+**Dämpfung:** Pro Periode bleiben etwa 77 % des Ausschlags. Gegen Ende nimmt er gleichmäßig um etwa 1,2° pro Periode ab, typisch für trockene Reibung. Daraus folgt für das Pendellager (mit Kabeln) ein Reibmoment von etwa $0{,}021\ \text{rad} \cdot m g l / 4$ ≈ 0,0012 N·m (bei trockener Reibung sinkt der Ausschlag pro Periode um $`4\,\tau_\text{Reibung} / (m g l)`$). Nach etwa 8 s steht das Pendel.
 
 ## Gegen-EMK-Konstante ke
 
@@ -90,7 +90,7 @@ Plausibel: Säße die ganze Masse an der Motorachse, wäre $I = m l \cdot 0{,}1\
 
 Daten: [`2026-12-03_esc_ke_spruenge.csv`](2026-12-03_esc_ke_spruenge.csv)
 
-**Auswertung:** Am Ende jedes Sprungs dreht das Rad konstant. Dann gilt $u_q = R\,i_q + k_e\,\omega$, wobei $i_q$ nur noch die Reibung deckt. Mit mehreren Spannungen ergibt sich eine Gerade; $k_e = 1/\text{Steigung}$, die Reibung steckt im Achsenabschnitt und fällt heraus. Die Drehzahl ist die Steigung des Radwinkels über der letzten Sekunde (die Drehzahlspalte des ESC ist eine Count-Differenz über 1 ms, 0,77 rad/s pro Count, zu grob). Die Drift innerhalb dieser Sekunde lag überall unter 0,03 rad/s: eingeschwungen.
+**Auswertung:** Am Ende jedes Sprungs dreht das Rad konstant. Dann gilt $`u_q = R\,i_q + k_e\,\omega`$, wobei $i_q$ nur noch die Reibung deckt. Mit mehreren Spannungen ergibt sich eine Gerade; $k_e = 1/\text{Steigung}$, die Reibung steckt im Achsenabschnitt und fällt heraus. Die Drehzahl ist die Steigung des Radwinkels über der letzten Sekunde (die Drehzahlspalte des ESC ist eine Count-Differenz über 1 ms, 0,77 rad/s pro Count, zu grob). Die Drift innerhalb dieser Sekunde lag überall unter 0,03 rad/s: eingeschwungen.
 
 | $u_q$ | 1 V | 1,5 V | 2 V | 2,5 V | 3 V |
 |---|---|---|---|---|---|
@@ -105,13 +105,13 @@ Daraus: KV ≈ 60 / (2π · √3 · $k_e$) ≈ 40 U/min/V. Die Herstellerangaben
 
 ## Radträgheit Iw und Drehmomentkonstante kt
 
-**Wozu:** $I_w$ sagt, wie stark ein Moment das Rad beschleunigt (Radgleichung), und gehört mit $I_p$ in das Modell. $k_t$ verknüpft Strom und Moment; ohne Strommessung zählt davon nur $k_t / R$, das Moment pro Volt. Der G-Code des Rads liefert eine Rechnung ($I_w$ ≈ 0,00030 kg·m² ohne Rotor), die Zeitkonstante mit der Lehrbuchannahme $k_t = 1{,}5\,k_e$ dagegen 0,00041 kg·m². Die Messung sollte klären, was stimmt.
+**Wozu:** $I_w$ sagt, wie stark ein Moment das Rad beschleunigt (Radgleichung), und gehört mit $I_p$ in das Modell. $k_t$ verknüpft Strom und Moment; ohne Strommessung zählt davon nur $k_t / R$, das Moment pro Volt. Der G-Code des Rads liefert eine Rechnung ($I_w$ ≈ 0,00030 kg·m² ohne Rotor), die Zeitkonstante mit der Lehrbuchannahme $`k_t = 1{,}5\,k_e`$ dagegen 0,00041 kg·m². Die Messung sollte klären, was stimmt.
 
 **Prinzip:** Motormoment, Rastmoment und Radlagerreibung wirken zwischen Rad und Pendel und ändern den Gesamtdrehimpuls nicht. Von außen wirken nur die Schwerkraft und die Reibung im Pendellager. Ab Ruhe, zweimal integriert:
 
-$$
+```math
 J\,\Delta\theta(t) + I_w\,\Delta\varphi(t) = -\iint \bigl(m g l \sin\theta + \tau_\text{Lager}\bigr)\,dt\,dt
-$$
+```
 
 $\theta$: Pendelwinkel ab der Ruhelage, $\varphi$: Radwinkel relativ zum Pendel (beide aus der Nucleo-Telemetrie). $J$ ist aus der Schwingung bekannt; es stehen nur Winkel darin, keine Ableitungen, und keine Motorkonstante. $I_w$ folgt aus einem Least-Squares-Fit über die ersten 0,4 s jedes Pulses, wo das Motormoment überwiegt.
 
@@ -133,9 +133,9 @@ Daten: [`2026-12-03_iw_pulse.csv`](2026-12-03_iw_pulse.csv)
 $k_t$ auf zwei Wegen:
 
 - aus der Zeitkonstante $\tau_m = I_w R / (k_t k_e)$: $k_t = I_w R / (k_e \tau_m)$ = 0,159 N·m/A,
-- direkt aus dem Drehimpuls des Rads am Pulsende, $I_w \omega_\text{abs} = (k_t/R) \int (u_q - 0{,}12\ \text{V} - k_e |\dot\varphi|)\,dt$: 0,158 N·m/A.
+- direkt aus dem Drehimpuls des Rads am Pulsende, $`I_w \omega_\text{abs} = (k_t/R) \int (u_q - 0{,}12\ \text{V} - k_e |\dot\varphi|)\,dt`$: 0,158 N·m/A.
 
-Also $k_t$ ≈ **0,158 N·m/A = 1,15 $k_e$**, nicht 1,5 $k_e$. Ohne Strommessung lassen sich $k_t$ und $R$ nicht trennen; wahrscheinlich ist der wirksame Widerstand größer als 4,8 Ω (Totzeit der Endstufe wirkt bei kleinen Strömen wie ein Widerstand, dazu Leitungen und Erwärmung), oder drehzahlabhängige Eisenverluste stecken im gemessenen $k_e$. Für das Modell zählt nur das gemessene Moment pro Volt: $k_t / R = I_w / (\tau_m\,k_e)$ = **0,033 N·m/V**.
+Also $k_t$ ≈ **0,158 N·m/A = 1,15 $k_e$**, nicht 1,5 $k_e$. Ohne Strommessung lassen sich $k_t$ und $R$ nicht trennen; wahrscheinlich ist der wirksame Widerstand größer als 4,8 Ω (Totzeit der Endstufe wirkt bei kleinen Strömen wie ein Widerstand, dazu Leitungen und Erwärmung), oder drehzahlabhängige Eisenverluste stecken im gemessenen $k_e$. Für das Modell zählt nur das gemessene Moment pro Volt: $`k_t / R = I_w / (\tau_m\,k_e)`$ = **0,033 N·m/V**.
 
 ## Rastmoment
 
