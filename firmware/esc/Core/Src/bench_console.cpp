@@ -10,7 +10,7 @@ namespace
 {
 constexpr uint32_t MONITOR_PERIOD_MS = 20;   // 50 Hz
 constexpr uint32_t STEP_MAX_MS = 10000;
-constexpr float VOLTAGE_LIMIT_CAP_V = 6.0f;  // bench hard cap, ~0.5 A into the 11 Ohm winding
+constexpr float VOLTAGE_LIMIT_CAP_V = 6.0f;  // bench hard cap, ~1.25 A phase current at standstill (4.8 Ohm per phase)
 constexpr float SPEED_LIMIT_CAP = 150.0f;    // rad/s, ~1400 rpm
 }  // namespace
 

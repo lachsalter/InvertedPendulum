@@ -47,7 +47,7 @@ constexpr uint32_t UART_BAUD = 1000000;   // link to the F4, see spec.md
 #endif
 
 constexpr MotorController::Limits DEFAULT_LIMITS{
-    3.0f,    // voltage_v: ~0.27 A into the 11 Ohm winding at standstill
+    3.0f,    // voltage_v: ~0.6 A phase current at standstill (4.8 Ohm per phase, 9.6 Ohm between two terminals)
     1.0f,    // current_a (current mode, not implemented yet)
     100.0f,  // speed_rad_s cutoff, ~950 rpm
     8.0f,    // vbus_min_v (board minimum 8 V)
