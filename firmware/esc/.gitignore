@@ -1,0 +1,4 @@
+build/
+
+# STM32CubeMX workspace file (regenerated, machine specific)
+.mxproject
