@@ -148,7 +148,7 @@ Plan: Mit Spannungsmodus starten, für die endgültige Version auf Stromregelung
 
 **$m g l$:** Pendel komplett (Arm, Motor, Rad, Encoder), Arm waagerecht, Motorende auf einer Küchenwaage aufgelegt, genau unter der Motorachse. Die Waage zeigt 225 g. Der Hebelarm ist der Abstand Pendelachse–Motorachse, laut [`swing_arm.FCStd`](hardware/mechanics/cad/swing_arm.FCStd) 100 mm. Damit $m g l = 0{,}225\ \text{kg} \cdot 9{,}81\ \text{m/s}^2 \cdot 0{,}100\ \text{m}$. $m$ und $l$ einzeln werden nicht gebraucht, nur das Produkt. Aufschwingen von unten nach oben braucht die Energie $2 m g l \approx 0{,}44$ J.
 
-**$I_p$:** Motor aus, Pendel hängend auf etwa 60° anheben, loslassen und mit `pendulum-telemetry --csv` 20 s aufzeichnen (200 Hz). Auswertung:
+**$I_p$:** Motor aus, Pendel hängend auf etwa 60° anheben, loslassen und mit `pendulum-telemetry --csv` 20 s aufzeichnen (200 Hz). Daten: [`measurements/2026-12-03_pendel_schwingung.csv`](measurements/2026-12-03_pendel_schwingung.csv). Auswertung:
 
 1. Winkel = `pend_counts` · 360° / (4 · `pend_ppr`); Ruhelage (Mittelwert nach dem Ausschwingen, 0,18°) abziehen.
 2. Aufwärts-Nulldurchgänge suchen, zwischen zwei Messpunkten linear interpoliert. Abstand zweier Durchgänge = eine Periode.
@@ -167,7 +167,7 @@ Plausibel: Säße die ganze Masse an der Motorachse, wäre $I = m l \cdot 0{,}1\
 
 **Dämpfung:** Pro Periode bleiben etwa 77 % des Ausschlags, gegen Ende nimmt er gleichmäßig um etwa 1,2° pro Periode ab (trockene Reibung: Lager, Rastmoment, Kabel). Nach etwa 8 s steht das Pendel.
 
-**$k_e$:** Pendel festgeklemmt (das Gegenmoment würde es sonst auslenken), ESC im Bench-Modus. Das Skript [`host/scripts/esc_ke_step.py`](host/scripts/esc_ke_step.py) fährt Spannungssprünge von je 3 s mit $u_q$ = ±1, ±1,5, ±2, ±2,5, ±3 V und zeichnet die Monitorzeilen auf. Am Ende jedes Sprungs dreht das Rad konstant, dann gilt $u_q = R\,i_q + k_e\,\omega$, wobei $i_q$ nur noch die Reibung deckt. Die Drehzahl $\omega$ ist die Steigung des Radwinkels über der letzten Sekunde (die Drehzahlspalte des ESC ist mit 0,77 rad/s pro Count zu grob). Eine Gerade durch die Punkte $(u_q, \omega)$ gibt $k_e = 1/\text{Steigung}$; die Reibung steckt im Achsenabschnitt und fällt heraus.
+**$k_e$:** Pendel festgeklemmt (das Gegenmoment würde es sonst auslenken), ESC im Bench-Modus. Das Skript [`host/scripts/esc_ke_step.py`](host/scripts/esc_ke_step.py) fährt Spannungssprünge von je 3 s mit $u_q$ = ±1, ±1,5, ±2, ±2,5, ±3 V und zeichnet die Monitorzeilen auf. Daten: [`measurements/2026-12-03_esc_ke_spruenge.csv`](measurements/2026-12-03_esc_ke_spruenge.csv). Am Ende jedes Sprungs dreht das Rad konstant, dann gilt $u_q = R\,i_q + k_e\,\omega$, wobei $i_q$ nur noch die Reibung deckt. Die Drehzahl $\omega$ ist die Steigung des Radwinkels über der letzten Sekunde (die Drehzahlspalte des ESC ist mit 0,77 rad/s pro Count zu grob). Eine Gerade durch die Punkte $(u_q, \omega)$ gibt $k_e = 1/\text{Steigung}$; die Reibung steckt im Achsenabschnitt und fällt heraus.
 
 | $u_q$ | 1 V | 1,5 V | 2 V | 2,5 V | 3 V |
 |---|---|---|---|---|---|
