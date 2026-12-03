@@ -24,10 +24,11 @@ CRC_SIZE = 2
 # 0x01: telemetry v1, retired (no PPR fields)
 TYPE_LOG = 0x02
 TYPE_TELEMETRY_V2 = 0x03
+TYPE_ESC_STATUS = 0x04
 
 # Payload length of types with a fixed size: a header announcing anything else is a
 # false sync and is rejected immediately instead of waiting for len bytes.
-FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25}
+FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19}
 
 
 def counts_to_deg(counts: int, ppr: int) -> float:
@@ -84,6 +85,56 @@ class TelemetryV2:
     @property
     def fly_deg(self) -> float:
         return counts_to_deg(self.fly_counts, self.fly_ppr)
+
+
+ESC_STATES = {0: "BOOT", 1: "WAIT_HOST", 2: "ALIGN", 3: "IDLE", 4: "RUN", 5: "FAULT"}
+ESC_FAULTS = ("timeout", "overvoltage", "undervoltage", "overtemperature", "overcurrent", "encoder", "overspeed")
+
+
+@dataclass
+class EscStatus:
+    """Flywheel ESC state relayed by the F4 (firmware/common/host_protocol.hpp)."""
+    esc_state: int
+    esc_faults: int
+    link: int
+    vbus_mv: int
+    velocity: float    # rad/s, from the ESC's encoder
+    i_q: float         # A
+    status_rx: int     # status frames the F4 received from the ESC
+    link_errors: int   # frames on the ESC link rejected by the F4
+
+    FORMAT = struct.Struct("<BBBHffIH")  # 19 bytes
+
+    @classmethod
+    def decode(cls, payload: bytes) -> "EscStatus":
+        return cls(*cls.FORMAT.unpack(payload))
+
+    def encode(self) -> bytes:
+        return self.FORMAT.pack(self.esc_state, self.esc_faults, self.link, self.vbus_mv,
+                                self.velocity, self.i_q, self.status_rx, self.link_errors)
+
+    @property
+    def link_ok(self) -> bool:
+        return bool(self.link & 0x01)
+
+    @property
+    def enable(self) -> bool:
+        return bool(self.link & 0x02)
+
+    @property
+    def state_name(self) -> str:
+        return ESC_STATES.get(self.esc_state, f"?{self.esc_state}")
+
+    @property
+    def fault_names(self) -> list[str]:
+        return [name for bit, name in enumerate(ESC_FAULTS) if self.esc_faults & (1 << bit)]
+
+    def summary(self) -> str:
+        if not self.link_ok:
+            return "ESC: no link"
+        faults = ",".join(self.fault_names) or "-"
+        return (f"ESC {self.state_name}  faults {faults}  {self.vbus_mv / 1000:.2f} V  "
+                f"{'enable' if self.enable else 'off'}  rx {self.status_rx}  err {self.link_errors}")
 
 
 class FrameParser:

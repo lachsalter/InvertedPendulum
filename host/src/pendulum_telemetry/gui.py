@@ -19,7 +19,8 @@ import pyqtgraph as pg
 import serial
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from .protocol import TYPE_LOG, TYPE_TELEMETRY_V2, FrameParser, SeqTracker, TelemetryV2, VelocityEstimator
+from .protocol import (TYPE_ESC_STATUS, TYPE_LOG, TYPE_TELEMETRY_V2, EscStatus, FrameParser, SeqTracker,
+                       TelemetryV2, VelocityEstimator)
 
 POLL_MS = 20            # serial poll and redraw interval
 RECONNECT_MS = 1000     # retry interval after the serial port was lost
@@ -51,6 +52,7 @@ class TelemetryWindow(QtWidgets.QMainWindow):
         self._last_t_us = None
         self._t_s = 0.0
         self.frames = 0
+        self.esc_summary = "ESC: no status yet"
 
         # Controls
         self.window_box = QtWidgets.QDoubleSpinBox()
@@ -115,6 +117,8 @@ class TelemetryWindow(QtWidgets.QMainWindow):
             self.seq.update(f.seq)
             if f.type == TYPE_TELEMETRY_V2:
                 self._add_sample(TelemetryV2.decode(f.payload))
+            elif f.type == TYPE_ESC_STATUS:
+                self.esc_summary = EscStatus.decode(f.payload).summary()
             elif f.type == TYPE_LOG:
                 self.statusBar().showMessage(f.payload.decode(errors="replace"), 10000)
         self._redraw()
@@ -174,7 +178,7 @@ class TelemetryWindow(QtWidgets.QMainWindow):
         self.c_vel_raw.setData(t, np.asarray(self.fly_dps_raw)[keep], connect="finite")
         self.c_vel_smooth.setData(t, np.asarray(self.fly_dps_smooth)[keep], connect="finite")
         self.p_pend.setXRange(-self.history_s, 0, padding=0)
-        self.status.setText(f"frames {self.frames}   lost {self.seq.lost}   "
+        self.status.setText(f"{self.esc_summary}      frames {self.frames}   lost {self.seq.lost}   "
                             f"crc errors {self.parser.crc_errors}")
 
     def closeEvent(self, event):

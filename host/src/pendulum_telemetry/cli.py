@@ -11,7 +11,8 @@ import time
 
 import serial
 
-from .protocol import TYPE_LOG, TYPE_TELEMETRY_V2, FrameParser, SeqTracker, TelemetryV2, VelocityEstimator
+from .protocol import (TYPE_ESC_STATUS, TYPE_LOG, TYPE_TELEMETRY_V2, EscStatus, FrameParser, SeqTracker,
+                       TelemetryV2, VelocityEstimator)
 
 
 def main():
@@ -29,6 +30,7 @@ def main():
     duration = args.stats if args.stats else args.seconds
     parser, seq = FrameParser(), SeqTracker()
     fly_vel = VelocityEstimator(args.vel_window)
+    last_esc_line, last_esc_time = None, 0.0
     counts = {}
     first_t = last_t = None
     writer = None
@@ -62,6 +64,12 @@ def main():
                                   f"fly={s.fly_counts:8d} ({s.fly_deg:10.2f} deg, {fly_dps_text} deg/s)  "
                                   f"idx={'P' if s.pend_index_seen else '-'}"
                                   f"{'F' if s.fly_index_seen else '-'}")
+                    elif f.type == TYPE_ESC_STATUS:
+                        line = EscStatus.decode(f.payload).summary()
+                        changed = line.split('  rx ')[0] != (last_esc_line or '').split('  rx ')[0]
+                        if not args.stats and (changed or time.time() - last_esc_time >= 1.0):
+                            print(f"[esc] {line}")
+                            last_esc_line, last_esc_time = line, time.time()
                     elif f.type == TYPE_LOG:
                         print(f"[log] {f.payload.decode(errors='replace')}")
                     elif not args.stats:
@@ -75,7 +83,7 @@ def main():
     n_tel = counts.get(TYPE_TELEMETRY_V2, 0)
     span = ((last_t - first_t) & 0xFFFFFFFF) / 1e6 if n_tel > 1 else 0.0
     rate = (n_tel - 1) / span if span > 0 else 0.0
-    print(f"frames: {sum(counts.values())} (telemetry {n_tel}, log {counts.get(TYPE_LOG, 0)}), "
+    print(f"frames: {sum(counts.values())} (telemetry {n_tel}, esc {counts.get(TYPE_ESC_STATUS, 0)}, log {counts.get(TYPE_LOG, 0)}), "
           f"rate {rate:.1f} Hz, lost {seq.lost}, crc errors {parser.crc_errors}, "
           f"false syncs {parser.false_syncs}, skipped bytes {parser.skipped_bytes}", file=sys.stderr)
 

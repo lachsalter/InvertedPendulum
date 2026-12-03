@@ -86,3 +86,18 @@ def test_seq_tracker_counts_gaps_across_wraparound():
     for seq in [0xFFFE, 0xFFFF, 0x0002]:  # 0x0000 and 0x0001 missing
         tracker.update(seq)
     assert tracker.lost == 2
+
+
+def test_esc_status_roundtrip_and_summary():
+    from pendulum_telemetry.protocol import TYPE_ESC_STATUS, EscStatus
+    st = EscStatus(esc_state=4, esc_faults=0b0100_0001, link=0b11, vbus_mv=12050,
+                   velocity=3.5, i_q=0.0, status_rx=1234, link_errors=2)
+    payload = st.encode()
+    assert len(payload) == 19
+    frames = FrameParser().feed(encode_frame(TYPE_ESC_STATUS, 7, payload))
+    decoded = EscStatus.decode(frames[0].payload)
+    assert decoded.state_name == "RUN"
+    assert decoded.fault_names == ["timeout", "overspeed"]
+    assert decoded.link_ok and decoded.enable
+    assert "12.05 V" in decoded.summary()
+    assert EscStatus(3, 0, 0, 0, 0.0, 0.0, 0, 0).summary() == "ESC: no link"
