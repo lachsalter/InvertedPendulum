@@ -77,7 +77,7 @@ $\ddot\varphi = 0$ im Mittel heißt also: Pendel steht im Gleichgewichtspunkt. Z
 ## Regelgesetz: Zustandsrückführung
 
 ```math
-\Large u = k_1\,\theta + k_2\,\dot\theta + k_3\,\dot\varphi
+\Large u = \mathbf{K}\cdot \mathbf{x} = k_1\,\theta + k_2\,\dot\theta + k_3\,\dot\varphi
 ```
 
 Das ist gleichwertig zu einer Kaskade:
