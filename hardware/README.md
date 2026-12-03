@@ -15,6 +15,55 @@ Vorhandene Teile für das Inverted-Pendulum-Projekt (Stand: 2026-11-15).
 | 7 | DFRobot **FIT0588** XT90-Steckerpaar | 1 | XT90 Stecker + Buchse, vergoldet, 40 A dauer / 90 A Spitze, für 10 AWG | [DFRobot Produktseite](https://www.dfrobot.com/product-1764.html) |
 | 8 | Mechatronics Bearing Group **R4-2RS** | 5 | Rillenkugellager, beidseitig gedichtet, 1/4" (6,35 mm) ID × 5/8" (15,88 mm) AD × 4,98 mm breit | [DigiKey (Datenblatt dort verlinkt)](https://www.digikey.de/en/products/detail/mechatronics-bearing-group/R4-2RS/9608359) |
 
+## UART-Verbindung ESC ↔ Nucleo
+
+Nach einer Skizze von Chris. Der G4 (STM32G431 auf dem ESC) hat nur eine erreichbare UART, USART2. Ihre Empfangsleitung PB4 ist über R23 fest mit dem ST-LINK auf dem Daughterboard verbunden (F1, ein STM32F103, virtueller COM-Port zum PC). Deshalb empfängt der G4 im Normalbetrieb auf PA15, dem sonst ungenutzten PWM-Eingang an J3 Pin 4. R23/R24 bleiben bestückt, das Daughterboard bleibt dran (Flashen über USB).
+
+```mermaid
+flowchart LR
+    subgraph ESC["B-G431B-ESC1"]
+        subgraph MB["Mainboard"]
+            G4["G4<br>STM32G431<br>USART2"]
+            PB3(["PB3 · TX"])
+            PB4(["PB4 · RX<br>Bench-Build"])
+            PA15(["PA15 · RX<br>Normal-Build"])
+            J32["J3-2"]
+            J33["J3-3<br>frei"]
+            J34["J3-4<br>PWM"]
+            J35["J3-5<br>GND"]
+        end
+        subgraph DB["Daughterboard"]
+            R23[["R23 · 0 Ω"]]
+            R24[["R24 · 0 Ω"]]
+            F1["F1<br>ST-LINK STM32F103<br>virtueller COM-Port zum PC"]
+        end
+    end
+    subgraph NUC["NUCLEO-F446RE"]
+        D2["D2 = PA10<br>USART1 RX"]
+        D8["D8 = PA9<br>USART1 TX"]
+        GNDN["GND"]
+        F4["F4<br>STM32F446"]
+    end
+
+    G4 --- PB3
+    G4 --- PB4
+    G4 --- PA15
+    PB3 --> J32 --> D2 --> F4
+    PA15 ---|"◀"| J34 ---|"◀"| D8 ---|"◀"| F4
+    PB4 --- J33
+    J35 --- GNDN
+    PB4 ---|"◀"| R23 ---|"◀ TX"| F1
+    PB3 -->|"hört mit"| R24 -->|"RX"| F1
+```
+
+| Richtung | Weg | Betrieb |
+|---|---|---|
+| G4 → F4 | PB3 (TX) → J3-2 → D2 (PA10, USART1 RX) | immer. Der ST-LINK hört über R24 mit |
+| F4 → G4 | D8 (PA9, USART1 TX) → J3-4 (PWM) → PA15 (RX) | Normal-Build, 1 Mbaud |
+| PC → G4 | ST-LINK TX → R23 → PB4 (RX) | Bench-Build, Konsole mit 115200 Bd. PA15 wird dann ignoriert, das Kabel zum Nucleo darf stecken bleiben |
+
+J3-3 (PB4) bleibt frei: Dort treibt der ST-LINK, ein zweiter Sender würde kollidieren. J3-1 (5 V) wird nicht angeschlossen. Details: [`firmware/esc/spec.md`](../firmware/esc/spec.md), [`firmware/main/spec.md`](../firmware/main/spec.md).
+
 ## Mechanik (3D-Druck)
 
 Alle Teile sind eigene bzw. für unseren Aufbau angepasste Konstruktionen. Basis und Pendelarm sind aus den Teilen des [SimpleFOC Reaction Wheel Pendulum](https://github.com/simplefoc/Arduino-FOC-reaction-wheel-inverted-pendulum/tree/master/CAD%20files) abgeleitet (MIT-Lizenz, © 2020 Antun Skuric, siehe [Lizenz](mechanics/stl/LICENSE-simplefoc-pendulum)). Lagerdeckel und Schwungrad sind Neukonstruktionen; das Schwungrad übernimmt nur den Außendurchmesser Ø 160 des Originals.
