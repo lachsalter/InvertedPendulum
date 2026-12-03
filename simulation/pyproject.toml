@@ -1,0 +1,26 @@
+[project]
+name = "pendulum-simulation"
+version = "0.1.0"
+description = "Model, LQR design and simulation of the reaction wheel pendulum"
+readme = "README.md"
+authors = [
+    { name = "christoph wagner", email = "christoph.julian.wagner@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "scipy>=1.18.1",
+]
+
+[project.scripts]
+pendulum-lqr = "pendulum_simulation.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
