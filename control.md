@@ -141,8 +141,10 @@ Plan: Mit Spannungsmodus starten, für die endgültige Version auf Stromregelung
 |---|---|---|
 | $m g l$ | 0,221 N·m ($m l$ = 0,0225 kg·m) | Waage, siehe unten (3. 12. 2026) |
 | $I_p$ | ≈ 0,0022 kg·m² | Schwingungsdauer, siehe unten (3. 12. 2026) |
-| $I_w$ | ≈ 0,00032 kg·m² (berechnet) | Rad 0,00030 kg·m² aus dem G-Code (siehe [`hardware/README.md`](hardware/README.md)), Motorrotor geschätzt 0,00002 kg·m² |
+| $I_w$ | ≈ 0,00032 kg·m² (berechnet) | Rad 0,00030 kg·m² aus dem G-Code (siehe [`hardware/README.md`](hardware/README.md)), Motorrotor geschätzt 0,00002 kg·m². Der Spannungssprung deutet auf ≈ 0,00041 kg·m² hin, siehe unten |
 | $R$ | 4,8 Ω pro Phase | 9,6 Ω zwischen zwei Motoranschlüssen, siehe [`GM4108H-120T_specs.md`](hardware/datasheets/GM4108H-120T_specs.md) |
+| $k_e$ | 0,138 V/(rad/s) | Spannungssprünge im Bench-Modus, siehe unten (3. 12. 2026). Einheit: Sollwert $u_q$ der ESC-Firmware pro rad/s Raddrehzahl |
+| $k_t$ | ≈ 0,21 N·m/A (theoretisch) | $1{,}5\,k_e$, nicht gemessen |
 
 **$m g l$:** Pendel komplett (Arm, Motor, Rad, Encoder), Arm waagerecht, Motorende auf einer Küchenwaage aufgelegt, genau unter der Motorachse. Die Waage zeigt 225 g. Der Hebelarm ist der Abstand Pendelachse–Motorachse, laut [`swing_arm.FCStd`](hardware/mechanics/cad/swing_arm.FCStd) 100 mm. Damit $m g l = 0{,}225\ \text{kg} \cdot 9{,}81\ \text{m/s}^2 \cdot 0{,}100\ \text{m}$. $m$ und $l$ einzeln werden nicht gebraucht, nur das Produkt. Aufschwingen von unten nach oben braucht die Energie $2 m g l \approx 0{,}44$ J.
 
@@ -165,7 +167,25 @@ Plausibel: Säße die ganze Masse an der Motorachse, wäre $I = m l \cdot 0{,}1\
 
 **Dämpfung:** Pro Periode bleiben etwa 77 % des Ausschlags, gegen Ende nimmt er gleichmäßig um etwa 1,2° pro Periode ab (trockene Reibung: Lager, Rastmoment, Kabel). Nach etwa 8 s steht das Pendel.
 
+**$k_e$:** Pendel festgeklemmt (das Gegenmoment würde es sonst auslenken), ESC im Bench-Modus. Das Skript [`host/scripts/esc_ke_step.py`](host/scripts/esc_ke_step.py) fährt Spannungssprünge von je 3 s mit $u_q$ = ±1, ±1,5, ±2, ±2,5, ±3 V und zeichnet die Monitorzeilen auf. Am Ende jedes Sprungs dreht das Rad konstant, dann gilt $u_q = R\,i_q + k_e\,\omega$, wobei $i_q$ nur noch die Reibung deckt. Die Drehzahl $\omega$ ist die Steigung des Radwinkels über der letzten Sekunde (die Drehzahlspalte des ESC ist mit 0,77 rad/s pro Count zu grob). Eine Gerade durch die Punkte $(u_q, \omega)$ gibt $k_e = 1/\text{Steigung}$; die Reibung steckt im Achsenabschnitt und fällt heraus.
+
+| $u_q$ | 1 V | 1,5 V | 2 V | 2,5 V | 3 V |
+|---|---|---|---|---|---|
+| $\omega$ positiv | 6,35 | 9,95 | 13,57 | 17,17 | 20,78 rad/s |
+| $\omega$ negativ | 6,40 | 10,03 | 13,67 | 17,33 | 21,01 rad/s |
+
+Ergebnis: $k_e$ = 0,1386 (positiv) bzw. 0,1369 V/(rad/s) (negativ), Abweichung der Punkte von der Geraden ≤ 0,013 rad/s. Achsenabschnitt 0,12 V; das ist Reibung plus Spannungsverlust durch die Totzeit der Endstufe (800 ns bei 25 kHz, gleiche Größenordnung), die Reibung ist also höchstens etwa 0,005 N·m.
+
+Folgerungen:
+
+- Höchstdrehzahl ohne Last bei 12 V: $V_\text{bus} / (\sqrt3\,k_e) \approx 48$ rad/s (460 U/min); KV ≈ 40 U/min/V.
+- Gegen-EMK bei 20 rad/s: 2,8 V.
+- **Vorzeichen:** Positives $u_q$ dreht das Rad in negativer Encoder-Richtung (Ausrichtung ergab `direction −1`). Das Regelgesetz auf dem Nucleo muss das berücksichtigen, oder der ESC dreht das Vorzeichen des Sollwerts selbst um.
+
+**Zeitkonstante:** Eine Exponentialkurve an den Anlauf jedes Sprungs gibt $\tau_m$ = 69–70 ms bei allen zehn Sprüngen. Nach dem Modell ist $\tau_m = I_w R / (k_t k_e)$, also $I_w = 0{,}0695 \cdot 1{,}5 \cdot 0{,}138^2 / 4{,}8 \approx 0{,}00041$ kg·m², etwa 30 % mehr als berechnet. Keine saubere Messung, weil das Ergebnis an $R$ und an $k_t = 1{,}5\,k_e$ hängt. Entweder sind Rad und Rotor schwerer als im G-Code (Rad wiegen: G-Code sagt 62 g) oder $k_t$ weicht ab.
+
 ## Nächste Schritte
 
-- Messen: $k_e$ (bzw. $k_t$); $I_w$ messen statt nur berechnen (Bench-Modus: Spannungssprung, Radbeschleunigung).
+- Messen: $I_w$ und $k_t$ (Rad wiegen; Gegenmoment am hängenden Pendel, siehe Bench-Modus in [`firmware/esc/spec.md`](firmware/esc/spec.md#bench-mode)).
+- Vorzeichen von Sollwert und Radrichtung zwischen ESC und Nucleo festlegen.
 - Modell aufstellen, $K$ per LQR berechnen (Python, `scipy` oder `control`), Werte des Originals als Plausibilitätscheck.

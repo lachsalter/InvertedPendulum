@@ -48,8 +48,10 @@ Es gibt kein offizielles Datenblatt. Die Werte stammen von der Produktseite des 
 | Höhe | 23 mm | 0,1 mm über der Herstellerangabe 22,7 ± 0,2 mm, im Rahmen der Messgenauigkeit |
 | Rotor-Lochbild | 4× M3, 90° versetzt, Lochkreis Ø 30 mm | Grundlage für die Schwungräder (Teile 10–12) |
 | Wicklungswiderstand zwischen zwei Anschlüssen (R_LL) | 9,6 Ω | Alle drei Paare (A–B, B–C, A–C) gleich. Multimeter, Widerstand der Messleitungen 0 Ω, Raumtemperatur. Für SimpleFOC `phase_resistance` = R_LL / 2 = 4,8 Ω (Ersatzwert einer Sternschaltung). Strom im Stillstand bei Uq = 6 V (Maximum bei 12 V Versorgung): ca. 1,25 A |
+| Gegen-EMK-Konstante k_e | 0,138 V/(rad/s) | Spitzenwert der Strangspannung pro rad/s mechanisch (entspricht dem Sollwert u_q der ESC-Firmware). Spannungssprünge 1–3 V in beide Richtungen auf dem B-G431B-ESC1, Gerade durch die Enddrehzahlen, beide Richtungen auf 1,2 % gleich. Herleitung in [`control.md`](../../control.md#messwerte) |
+| KV | ca. 40 U/min/V | Aus k_e: 60 / (2π · √3 · k_e), Leerlaufdrehzahl pro Volt Versorgung bei Raumzeigermodulation. Liegt zwischen den beiden Herstellerangaben |
 
 ## Widersprüche zwischen den Quellen
 
-- **Leerlaufdrehzahl:** iFlight nennt 513–567 U/min bei 20 V, RobotShop 1025–1089 U/min. Am besten selbst messen.
+- **Leerlaufdrehzahl:** iFlight nennt 513–567 U/min bei 20 V (KV 26–28), RobotShop 1025–1089 U/min (KV 51–54). Gemessen ist KV ≈ 40 U/min/V (siehe Eigene Messungen), also keine der beiden Angaben.
 - **Innenwiderstand:** iFlight nennt 11,1 Ω ± 5 %, gemessen sind 9,6 Ω, also etwa 13 % weniger. Der gemessene Wert gilt.

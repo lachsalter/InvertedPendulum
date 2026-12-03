@@ -20,3 +20,4 @@ The COM port number is the one Windows assigns to "STMicroelectronics STLink Vir
 - `src/pendulum_telemetry/cli.py`: the `pendulum-telemetry` command.
 - `src/pendulum_telemetry/gui.py`: the `pendulum-telemetry-gui` live view: pendulum angle, flywheel angle, and flywheel speed both frame by frame and over an adjustable window (`--window-ms`, also changeable in the window; 0 = frame by frame).
 - `tests/`: pytest tests for the protocol.
+- `scripts/esc_ke_step.py`: measures the back-EMF constant k_e on the ESC bench console (voltage steps, steady-state speeds, line fit). Run `uv run python scripts/esc_ke_step.py <ESC port>`; setup and results in [`control.md`](../control.md#messwerte).
