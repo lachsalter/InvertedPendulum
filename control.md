@@ -148,6 +148,7 @@ Messverfahren, Begründung und Rohdaten: [`measurements/README.md`](measurements
 | $k_e$ | 0,138 V/(rad/s) |
 | $k_t$ | 0,158 N·m/A mit $R$ = 4,8 Ω (= 1,15 $k_e$, nicht 1,5 $k_e$) |
 | $k_t / R$ | 0,033 N·m/V |
+| Rastmoment | Totzone bei stehendem Rad: Bewegung ab 0,07 V, Losbrechen ab 0,25–0,4 V (≈ 4–9 mN·m), Rastungen 44 pro Umdrehung |
 
 Motormodell im Spannungsmodus, $u_q$ = Sollwert der ESC-Firmware, $\dot\varphi$ = Raddrehzahl relativ zum Pendel:
 
@@ -156,6 +157,8 @@ $$
 $$
 
 Im Stillstand reicht die volle Spannung (6,7 V bei 12 V Versorgung) für etwa 0,22 N·m, also gerade $m g l$: Das Aufschwingen muss pumpen. Positives $u_q$ dreht das Rad in negativer Encoder-Richtung.
+
+Das Modell gilt, solange das Rad dreht. Steht es oder wechselt es die Richtung, wirkt das Rastmoment als Totzone. Gegenmittel (kleine Grunddrehzahl des Rads, Totzonen- oder Totzeit-Kompensation) stehen in [`measurements/README.md`](measurements/README.md#rastmoment).
 
 ## Nächste Schritte
 

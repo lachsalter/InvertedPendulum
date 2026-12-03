@@ -14,6 +14,7 @@ Die Regelung braucht ein Modell des Pendels (Bewegungsgleichungen und Zustandsra
 | $I_w$ | 0,000318 kg·m² | Radgleichung: wie stark ein Moment das Rad beschleunigt | [Pulse am hängenden Pendel](#radträgheit-iw-und-drehmomentkonstante-kt) | 3. 12. 2026 |
 | $k_t$ | 0,158 N·m/A (mit $R$ = 4,8 Ω) | Moment pro Strom | Pulse und Zeitkonstante | 3. 12. 2026 |
 | $k_t / R$ | 0,033 N·m/V | Moment pro Volt im Stillstand, das eigentliche Stellglied | direkt aus $I_w$, $k_e$, $\tau_m$ | 3. 12. 2026 |
+| Rastmoment | Totzone bis etwa 0,35 V (≈ 4–9 mN·m), Rastungen 22 bzw. 44 pro Umdrehung | Nichtlinearität des Stellglieds um Raddrehzahl null | [Spannungsrampen](#rastmoment) | 3. 12. 2026 |
 
 Winkel und Drehzahlen sind mechanisch (rad, rad/s). Spannungen beziehen sich auf den Sollwert $u_q$ der ESC-Firmware (Amplitude der Strangspannung, [`firmware/esc/Core/Inc/foc.hpp`](../firmware/esc/Core/Inc/foc.hpp)).
 
@@ -33,6 +34,7 @@ Folgerungen:
 - **Höchstdrehzahl des Rads** bei 12 V: etwa 48 rad/s (460 U/min). Die Abschaltgrenze des ESC (100 rad/s) wird nie erreicht.
 - **Gegen-EMK** bei 20 rad/s: 2,8 V. Sie muss ins Modell (siehe [`control.md`](../control.md), „Gegen-EMK im Spannungsmodus“).
 - **Mechanische Zeitkonstante** des Rads bei festgeklemmtem Pendel: 70 ms.
+- **Totzone um Raddrehzahl null:** Steht das Rad, bewegt es sich unter etwa 0,07 V gar nicht und läuft erst ab 0,25–0,4 V sicher los ([Rastmoment](#rastmoment)). Die Formel oben gilt nur, solange das Rad dreht.
 - **Vorzeichen:** Positives $u_q$ dreht das Rad in negativer Richtung, im ESC-Encoder (Ausrichtung `direction −1`) wie in der Nucleo-Telemetrie. Pendel-Encoder und Rad-Encoder (relativ zum Pendel) zählen gleich herum.
 
 ## Wicklungswiderstand R
@@ -135,8 +137,54 @@ $k_t$ auf zwei Wegen:
 
 Also $k_t$ ≈ **0,158 N·m/A = 1,15 $k_e$**, nicht 1,5 $k_e$. Ohne Strommessung lassen sich $k_t$ und $R$ nicht trennen; wahrscheinlich ist der wirksame Widerstand größer als 4,8 Ω (Totzeit der Endstufe wirkt bei kleinen Strömen wie ein Widerstand, dazu Leitungen und Erwärmung), oder drehzahlabhängige Eisenverluste stecken im gemessenen $k_e$. Für das Modell zählt nur das gemessene Moment pro Volt: $k_t / R = I_w / (\tau_m\,k_e)$ = **0,033 N·m/V**.
 
+## Rastmoment
+
+**Wozu:** Der Gimbalmotor hat ein spürbares Rastmoment: Das Rad rastet auch ohne Strom in festen Stellungen ein (siehe [Pendelschwingung](#trägheitsmoment-des-pendels-ip): bei kleinen Ausschlägen hält es das Rad am Pendel fest). Für die Regelung ist das eine Totzone des Stellglieds, wenn das Rad steht oder die Drehrichtung wechselt. Gemessen wird, ab welcher Spannung $u_q$ sich das Rad bewegt und losläuft, weil der Regler eine Spannung ausgibt (die Totzeit der Endstufe wirkt dort mit).
+
+**Messung:** Rampe auf dem ESC-Bench-Modus, $u_q$ in Schritten von 5 mV alle 0,2 s ab 0 V, bis das Rad eine Abbruchstrecke gedreht hat, dann aus. Das Rad läuft aus und rastet ein; danach 3 s Pause. Pendel hängend und frei: Solange das Rad nicht losbricht, heben sich Motor- und Rastmoment im Motor auf, das Pendel merkt nichts. Versorgung 12 V (11,6 V am ESC). Skript: [`host/scripts/esc_cogging.py`](../host/scripts/esc_cogging.py), Auswertung mit `--analyze <csv>`.
+
+Zwei Durchgänge:
+
+1. [`2026-12-03_rastmoment.csv`](2026-12-03_rastmoment.csv): 40 Rampen, Richtung jedes Mal gewechselt, Abbruch bei 16 Counts (0,7°). Die Schwelle lag noch im elastischen Bereich: Das Rad federte nach dem Abschalten in dieselbe Rastung zurück (alle Ruhelagen innerhalb von 1,1°). Ergebnis nur: erste Bewegung bei 0,07 V, 16 Counts bei 0,16 V.
+2. [`2026-12-03_rastmoment_2.csv`](2026-12-03_rastmoment_2.csv): 30 Rampen in Blöcken zu fünf gleicher Richtung, Abbruch bei 120 Counts (5,3°). So wandert das Rad über viele Rastungen (Ruhelagen über 73° verteilt).
+
+**Ergebnis (Durchgang 2):** Es gibt keine scharfe Losbrechspannung. Jede Rampe läuft gleich ab:
+
+| Phase | Spannung | Verhalten |
+|---|---|---|
+| Totzone | unter 0,07 V (Median 0,073 V) | keine Bewegung |
+| Kriechen | bis etwa 0,25 V | Das Rad gibt schrittweise nach und kommt bei jeder Spannung wieder zur Ruhe, im Mittel 8 V/rad. Bis zu etwa 40 Counts (1,7°) |
+| Sprung | Median 0,265 V (meist 0,24–0,30 V) | Das Rad springt um 30–45 Counts in die nächste Lage und kriecht dort weiter |
+| Weglaufen | Median 0,35 V (meist 0,27–0,41 V) | 120 Counts erreicht |
+
+Beide Richtungen gleich (Weglaufen: 0,355 V positiv, 0,330 V negativ). Drei Rampen liefen schon bei 0,06–0,1 V los; das Rad stand dort zufällig an einer flachen Stelle.
+
+Beispiel, Rampe 6 (Auslenkung in Counts, 1 Count = 0,044°):
+
+```
+u_q:   0,08  0,12  0,16  0,20  0,24  0,26 │ 0,265 │ 0,28  0,30  0,32 │ 0,33 V
+Rad:    +2    +4    +7   +11   +18   +35  │  +68  │  +69   +73   +82 │ läuft weg
+```
+
+**Rastungsperiode:** Die Ruhelagen nach dem Auslaufen liegen stromlos in mechanischen Rastungen. Wie stark sie sich bei $n$ Rastungen pro Umdrehung häufen (1 = alle in derselben Phase, 0,19 = Zufall bei 29 Ruhelagen):
+
+| $n$ pro Umdrehung | 22 (Pole) | 24 (Nuten) | 44 | 48 | 264 (kgV, „Nutrastung“) |
+|---|---|---|---|---|---|
+| Häufung | 0,72 | 0,61 | 0,74 | 0,39 | 0,08 |
+
+Die Nutrastung mit 264 pro Umdrehung (1,36°), die man bei 24 Nuten und 22 Polen erwartet, ist kaum vorhanden. Dominant sind 44 pro Umdrehung (8,2°). 22 und 24 lassen sich bei 73° Spannweite kaum trennen, 44 und 48 deutlich. Rastmomente im Takt der Polzahl entstehen typischerweise durch Toleranzen im Stator (ungleiche Zähne oder Luftspalt), bei günstigen Gimbalmotoren üblich. Es passt zum Verlauf: Die steilste Stelle einer 8,2°-Rastung liegt ein Viertel davon (46 Counts) neben der Ruhelage, genau dort springt das Rad.
+
+**Moment:** Grob $(u_q - 0{,}12\ \text{V}) \cdot 0{,}033\ \text{N·m/V}$: etwa 5 mN·m beim Sprung, 7,6 mN·m beim Weglaufen (10–90 %: 3–9 mN·m). Unsicher, weil der Strom hier unter 0,1 A liegt und die Totzeit einen unbekannten Teil von $u_q$ schluckt. Die Größenordnung passt zur Pendelschwingung, bei der das Rad bei 3–4 mN·m durchrutschte. Zum Vergleich: Die Schwerkraft erzeugt 4–9 mN·m bei 1–2,5° Pendelneigung.
+
+**Folgen für die Regelung:**
+
+- Dreht das Rad, mittelt sich das Rastmoment weg (bei 1 rad/s sind es schon 7 Rastungen pro Sekunde); das lineare Modell gilt.
+- Steht das Rad oder wechselt es die Richtung, wirkt bis etwa 0,35 V eine Totzone mit ruckartigem Losbrechen. Das kann ein Hin-und-her-Pendeln von 1–2° um die Senkrechte erzeugen.
+- Gegenmittel: das Rad nicht ganz zum Stehen kommen lassen (kleine Grunddrehzahl), eine Totzonen-Kompensation im Regler (bei kleinen Sollwerten über die Totzone springen) oder eine Totzeit-Kompensation in der ESC-Firmware, die den elektrischen Anteil verkleinert.
+
 ## Offene Punkte
 
 - **Rad wiegen:** Gegenprobe zu den 62 g aus dem G-Code. Mit `python3 gcode_inertia.py <gcode> --mass <g>` ([`hardware/mechanics/cad/`](../hardware/mechanics/cad/gcode_inertia.py)) lässt sich das berechnete $I_w$ auf das Gewicht skalieren.
 - **$k_t$ mit Strom:** Erst mit Strommessung im ESC (Stufe 3) messbar, für den Spannungsmodus nicht nötig.
 - **Temperatur:** $R$ steigt um etwa 0,4 %/K. Alle Messungen bei Raumtemperatur und kurzen Lasten.
+- **Rastungsperiode über eine ganze Umdrehung:** Die Ruhelagen der Rastmoment-Messung decken nur 73° ab. Mit mehr Rampen (`--runs 100 --block 10`) ließe sich 22 gegen 24 pro Umdrehung sicher trennen. Für die Regelung nicht nötig.
