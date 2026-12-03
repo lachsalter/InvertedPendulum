@@ -4,6 +4,7 @@ Kombiniertes Hardware- und Software-Projekt: ein inverses Pendel mit BLDC-Gimbal
 
 - [Hardware-Übersicht: Elektronik, Datenblätter, 3D-Druckteile](hardware/README.md)
 - [Firmware-Spezifikation: Pinbelegung NUCLEO-F446RE (Encoder, Motortreiber)](firmware/main/spec.md)
+- [Messungen: Pendel- und Motorparameter für das Regelungsmodell](measurements/README.md)
 
 ## Vorbild: SimpleFOC Reaction Wheel Pendulum
 

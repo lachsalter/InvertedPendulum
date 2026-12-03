@@ -48,8 +48,9 @@ Es gibt kein offizielles Datenblatt. Die Werte stammen von der Produktseite des 
 | Höhe | 23 mm | 0,1 mm über der Herstellerangabe 22,7 ± 0,2 mm, im Rahmen der Messgenauigkeit |
 | Rotor-Lochbild | 4× M3, 90° versetzt, Lochkreis Ø 30 mm | Grundlage für die Schwungräder (Teile 10–12) |
 | Wicklungswiderstand zwischen zwei Anschlüssen (R_LL) | 9,6 Ω | Alle drei Paare (A–B, B–C, A–C) gleich. Multimeter, Widerstand der Messleitungen 0 Ω, Raumtemperatur. Für SimpleFOC `phase_resistance` = R_LL / 2 = 4,8 Ω (Ersatzwert einer Sternschaltung). Strom im Stillstand bei Uq = 6 V (Maximum bei 12 V Versorgung): ca. 1,25 A |
-| Gegen-EMK-Konstante k_e | 0,138 V/(rad/s) | Spitzenwert der Strangspannung pro rad/s mechanisch (entspricht dem Sollwert u_q der ESC-Firmware). Spannungssprünge 1–3 V in beide Richtungen auf dem B-G431B-ESC1, Gerade durch die Enddrehzahlen, beide Richtungen auf 1,2 % gleich. Herleitung in [`control.md`](../../control.md#messwerte) |
+| Gegen-EMK-Konstante k_e | 0,138 V/(rad/s) | Spitzenwert der Strangspannung pro rad/s mechanisch (entspricht dem Sollwert u_q der ESC-Firmware). Spannungssprünge 1–3 V in beide Richtungen auf dem B-G431B-ESC1, Gerade durch die Enddrehzahlen, beide Richtungen auf 1,2 % gleich. Herleitung in [`measurements/README.md`](../../measurements/README.md#gegen-emk-konstante-ke) |
 | KV | ca. 40 U/min/V | Aus k_e: 60 / (2π · √3 · k_e), Leerlaufdrehzahl pro Volt Versorgung bei Raumzeigermodulation. Liegt zwischen den beiden Herstellerangaben |
+| Drehmomentkonstante k_t | 0,158 N·m/A (mit R = 4,8 Ω) | Aus Spannungspulsen am hängenden Pendel (Drehimpulsbilanz) und der mechanischen Zeitkonstante. 1,15 · k_e statt der theoretischen 1,5 · k_e; ohne Strommessung sind k_t und R nicht trennbar, gemessen ist k_t / R = 0,033 N·m/V. Siehe [`measurements/README.md`](../../measurements/README.md#radträgheit-iw-und-drehmomentkonstante-kt) |
 
 ## Widersprüche zwischen den Quellen
 
