@@ -112,17 +112,22 @@ inline void enable_clock(const USART_TypeDef* uart)
 
 // ---------------------------------------------------------------- UART register access
 // Chip-specific part of the shared UARTCom (firmware/common/com.cpp).
-// STM32G4: ISR/RDR/TDR/ICR, FIFO mode off, FIFO-aware flag names.
+// STM32G4: ISR/RDR/TDR/ICR, FIFO mode on.
+//
+// FIFO mode: 8 bytes deep in each direction. At 1 Mbaud a byte arrives every 10 us,
+// and the RX interrupt (priority 3) waits while the 25 kHz FOC interrupt (priority 1)
+// runs. Without the FIFO, a FOC interrupt longer than one byte time lost bytes (in
+// ALIGN/RUN about 3 of 4 commands); with it, the RX interrupt may be delayed up to 80 us.
 
-// 8N1, transmitter and receiver on, RX interrupt on (RXNEIE also covers an overrun)
+// 8N1, transmitter and receiver on, FIFOs on, RX interrupt on (RX FIFO not empty; also covers an overrun)
 inline void uart_start(USART_TypeDef* uart, uint32_t brr)
 {
-    uart->CR1 = 0;  // UE = 0: BRR and the frame format may only change while disabled
+    uart->CR1 = 0;  // UE = 0: BRR, the frame format and FIFOEN may only change while disabled
     uart->CR2 = 0;  // 1 stop bit
-    uart->CR3 = 0;  // no flow control, FIFO mode off
+    uart->CR3 = 0;  // no flow control, no FIFO threshold interrupts
     uart->BRR = brr;
     uart->ICR = 0xFFFFFFFFu;  // clear stale error flags
-    uart->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE;
+    uart->CR1 = USART_CR1_FIFOEN | USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE;
     uart->CR1 |= USART_CR1_UE;
     while (!(uart->ISR & USART_ISR_TEACK)) { __NOP(); }
     while (!(uart->ISR & USART_ISR_REACK)) { __NOP(); }

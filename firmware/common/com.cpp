@@ -44,7 +44,8 @@ void UARTCom::uart_callback(void* context)
     UARTCom* self = static_cast<UARTCom*>(context);
     auto* uart = self->m_config.instance;
 
-    if (hw::uart_rx_pending(uart))  // also clears an overrun; the byte is still valid
+    // Drain everything received: one byte on the F4, up to the whole RX FIFO on the G4
+    while (hw::uart_rx_pending(uart))  // also clears an overrun; the byte is still valid
     {
         self->handle_rx_byte();
     }

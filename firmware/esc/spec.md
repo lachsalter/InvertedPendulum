@@ -188,7 +188,7 @@ The automatic return to 0 after the step time replaces the command timeout of th
 
 **Limits:**
 
-- Voltage limit (voltage mode, default 3 V) and current limit (current mode), hard-capped.
+- Voltage limit (voltage mode, default 6 V) and current limit (current mode), hard-capped.
 - Speed cutoff (default 100 rad/s): above |ω_max| the step is aborted and the ESC goes to FAULT. This is a safety limit, not a controller; a current step accelerates the wheel until friction or the voltage limit stops it, unloaded up to several hundred rpm.
 - Bus over- and undervoltage, overtemperature, as in normal operation.
 
