@@ -11,7 +11,7 @@ OUT_STL = os.path.join(HERE, "..", "stl")
 # ---- Parameter ----
 R_HOUSING   = 15.0   # Gehäuseradius Original
 R_BORE_ORIG = 8.1    # Lagersitz Original (Ø16,2, für 688 mit AD 16)
-R_BORE      = 8.0    # Lagersitz Ø16,0 für R4-2RS (AD 15,875): spielfrei, leichter Presssitz
+R_BORE      = 8.05   # Lagersitz Ø16,1 für R4-2RS (AD 15,875). Ø16,2: Spiel, Ø16,0: im Testring sehr eng
 R_THRU      = 5.0    # Durchgang hinter dem Lagersitz (Ø10)
 Y_BACK, Y_SHOULDER, Y_FRONT = -2.0, 0.0, 15.0
 ENC_HOLES   = [(0.0, 9.53), (0.0, -9.53)]  # AMT-Befestigungslöcher (x,z), Ø3, y -2..8
@@ -76,8 +76,8 @@ lid = hull2(R_HOUSING, c0, LUG_R, V(SCREW_X[0], 0, 0), Y_FRONT, LID_T)
 lid = lid.fuse(hull2(R_HOUSING, c0, LUG_R, V(SCREW_X[1], 0, 0), Y_FRONT, LID_T))
 lid = lid.cut([Part.makeCylinder(LID_HOLE_R, LID_T + 2, V(0, Y_FRONT - 1, 0), V(0, 1, 0))] + cutters).removeSplitter()
 
-# ---- Testring für den Lagersitz (gleiche Bohrung, eine Lagerbreite + 1 mm hoch) ----
-TEST_RING_H, TEST_RING_WALL = 6.0, 3.0
+# ---- Testring für den Lagersitz (gleiche Bohrung, 2 mm hoch) ----
+TEST_RING_H, TEST_RING_WALL = 2.0, 3.0
 ring = Part.makeCylinder(R_BORE + TEST_RING_WALL, TEST_RING_H, V(0, 0, 0), V(0, 0, 1)).cut(
        Part.makeCylinder(R_BORE, TEST_RING_H + 2, V(0, 0, -1), V(0, 0, 1)))
 
