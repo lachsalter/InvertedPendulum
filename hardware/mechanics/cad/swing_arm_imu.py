@@ -37,10 +37,10 @@ PCB_HOLE_PITCH  = 15.0
 PCB_HOLE_EDGE   = 2.5      # Lochmitte bis Platinenkante (Kante gegenüber der Stiftleiste)
 PCB_HEADER_EDGE = 1.69     # Stiftleiste (7 × 2,54 mm) bis zur gegenüberliegenden Kante
 PCB_GAP     = 1.0          # Luft zwischen Scheibenrand und Platine
-STANDOFF_H  = 3.0          # Abstand Platine – Armoberseite (Lötstellen unten)
-STANDOFF_R  = 2.5          # Ø5
+STANDOFF_H  = 0.0          # Platine liegt direkt auf der Armoberseite (Unterseite des Moduls ist glatt)
+STANDOFF_R  = 2.5          # Ø5, nur bei STANDOFF_H > 0
 SCREW_PILOT_R = 0.5        # Kernloch Ø1,0 (druckt ca. 0,8–0,9): Schraube direkt ins Plastik
-SCREW_PILOT_DEPTH = 10.0   # Sackloch ab Säulenoberkante (Säule 3 mm + 7 mm in die Lasche)
+SCREW_PILOT_DEPTH = 8.0    # Sackloch ab Auflagefläche der Platine (M1 × 4 greift 3 mm)
 TAB_MARGIN  = 4.0          # Lasche endet 4 mm hinter den Löchern; Stiftleiste ragt frei darüber
 TAB_HALF_W  = 12.0
 TAB_CORNER_R = 3.0
@@ -70,7 +70,8 @@ edges = [e for e in tab.Edges if isinstance(e.Curve, Part.Line) and abs(e.Vertex
          and abs(e.Vertexes[0].Point.x - e.Vertexes[1].Point.x) < 1e-6 and abs(e.Vertexes[0].Point.y - e.Vertexes[1].Point.y) < 1e-6]
 tab = tab.makeFillet(TAB_CORNER_R, edges)
 arm = arm.fuse(tab)
-arm = arm.fuse([zcyl(STANDOFF_R, x, y, T - 0.01, STANDOFF_H + 0.01) for x, y in holes])
+if STANDOFF_H > 0:
+    arm = arm.fuse([zcyl(STANDOFF_R, x, y, T - 0.01, STANDOFF_H + 0.01) for x, y in holes])
 
 # ---------- Bohrungen und Aussparungen ----------
 cut = [zcyl(CENTER_R, 0, 0, -1), zcyl(NOTCH_R, *NOTCH_C, -1)]
