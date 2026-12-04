@@ -22,12 +22,18 @@ CENTER_R     = 7.5      # Durchgang Motorwelle Ø15
 NOTCH_C, NOTCH_R = (16.62, -16.62), 7.5    # Kabelaussparung am Scheibenrand
 MOTOR_SCREWS = [(19, 0), (0, 19), (-19, 0), (0, -19)]   # M3 in den Stator, Kopf auf der Encoderseite
 SCREW_R, CB_R, CB_Z = 1.55, 3.05, 7.0      # Ø3,1, Senkung Ø6,1 ab z = 7
-ENC_HOLES    = [(6.74, 6.74), (-6.74, -6.74)]   # AMT103-Befestigung, Ø3,1 ab z = 6
+ENC_HOLE_PCD = 19.05      # AMT103: 2 Löcher auf Lochkreis Ø19,05, quer zur Steckerrichtung
+ENC_PLUG_DIR = 0.0        # Steckerrichtung des Encoders in Grad (0 = +x, zum Steg). Im alten Arm -45°
+                          # (Löcher auf der Diagonalen); dann verdeckt der Encoder 2 der 4 Motorschrauben,
+                          # bei 0° nur noch die Schraube bei +x.
+ENC_HOLES    = [(ENC_HOLE_PCD / 2 * math.cos(math.radians(ENC_PLUG_DIR + s)),
+                 ENC_HOLE_PCD / 2 * math.sin(math.radians(ENC_PLUG_DIR + s))) for s in (90, -90)]
 ENC_POCKET_R, ENC_POCKET_Z = 3.55, 6.0          # Taschen Ø7,1 auf der Motorseite (z 0..6)
 BEAM_W, BEAM_X0  = 12.0, 22.72             # Steg 12 × 12 mm
 PIVOT_X, HUB_R, PIVOT_R = 100.0, 9.0, 3.0  # Klemmnabe Ø18, Bohrung Ø6 (Messingrohr 1/4")
 SLIT_W, SLIT_X0  = 1.0, 86.65              # Klemmschlitz
 SLIT_FILLET_R, NOTCH_FILLET_R = 1.5, 1.0   # Verrundung Schlitz/Bohrung und Kabelaussparung
+ENC_POCKET_FILLET_R = 1.0                  # Verrundung Encodertaschen/Mittelbohrung (Motorseite)
 CLAMP_X, CLAMP_Z = 106.0, 6.0              # Klemmschraube M3 quer (entlang y)
 CLAMP_CB_Y0      = 4.5                     # Senkung Ø6,1 ab |y| = 4,5
 
@@ -87,28 +93,31 @@ for x, y in holes:
     cut.append(zcyl(SCREW_PILOT_R, x, y, T + STANDOFF_H - SCREW_PILOT_DEPTH, SCREW_PILOT_DEPTH + 1))
 arm = arm.cut(cut).removeSplitter()
 
-# Verrundung der senkrechten Kanten am Übergang Schlitz/Bohrung und an der Kabelaussparung
-def vertical_edges_near(shape, pts, tol=0.3):
+# Verrundung der senkrechten Kanten: Schlitz/Bohrung, Kabelaussparung, Encodertaschen/Mittelbohrung
+def vertical_edges_near(shape, pts, length=T, tol=0.3):
     res = []
     for e in shape.Edges:
         if not isinstance(e.Curve, Part.Line) or len(e.Vertexes) != 2:
             continue
         a, b = e.Vertexes[0].Point, e.Vertexes[1].Point
-        if abs(a.x - b.x) > 1e-6 or abs(a.y - b.y) > 1e-6 or abs(abs(a.z - b.z) - T) > 1e-6:
+        if abs(a.x - b.x) > 1e-6 or abs(a.y - b.y) > 1e-6 or abs(abs(a.z - b.z) - length) > 1e-6:
             continue
         if any(math.hypot(a.x - x, a.y - y) < tol for x, y in pts):
             res.append(e)
     return res
 xs = PIVOT_X - math.sqrt(PIVOT_R ** 2 - (SLIT_W / 2) ** 2)
-def notch_disc_corners():
-    # Schnittpunkte Kreis (0,0,DISC_R) mit Kreis (NOTCH_C, NOTCH_R)
-    cx, cy = NOTCH_C; d = math.hypot(cx, cy)
-    a = (DISC_R ** 2 - NOTCH_R ** 2 + d ** 2) / (2 * d); h = math.sqrt(DISC_R ** 2 - a ** 2)
+def circle_intersections(r1, c2, r2):
+    # Schnittpunkte Kreis (0, 0, r1) mit Kreis (c2, r2)
+    cx, cy = c2; d = math.hypot(cx, cy)
+    a = (r1 ** 2 - r2 ** 2 + d ** 2) / (2 * d); h = math.sqrt(r1 ** 2 - a ** 2)
     ux, uy = cx / d, cy / d
     return [(a * ux - h * uy, a * uy + h * ux), (a * ux + h * uy, a * uy - h * ux)]
-for r, pts in ((SLIT_FILLET_R, [(xs, SLIT_W / 2), (xs, -SLIT_W / 2)]), (NOTCH_FILLET_R, notch_disc_corners())):
-    fe = vertical_edges_near(arm, pts)
-    assert len(fe) == 2, "Kanten fuer Verrundung: %d" % len(fe)
+pocket_corners = [p for c in ENC_HOLES for p in circle_intersections(CENTER_R, c, ENC_POCKET_R)]
+for r, pts, length, n in ((SLIT_FILLET_R, [(xs, SLIT_W / 2), (xs, -SLIT_W / 2)], T, 2),
+                          (NOTCH_FILLET_R, circle_intersections(DISC_R, NOTCH_C, NOTCH_R), T, 2),
+                          (ENC_POCKET_FILLET_R, pocket_corners, ENC_POCKET_Z, 4)):
+    fe = vertical_edges_near(arm, pts, length)
+    assert len(fe) == n, "Kanten fuer Verrundung: %d statt %d" % (len(fe), n)
     arm = arm.makeFillet(r, fe)
 
 assert arm.isValid() and len(arm.Solids) == 1
