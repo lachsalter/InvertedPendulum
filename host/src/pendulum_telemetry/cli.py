@@ -18,8 +18,8 @@ import time
 
 import serial
 
-from .protocol import (TYPE_ESC_STATUS, TYPE_LOG, EscStatus, FrameParser, SeqTracker, TelemetryV3, VelocityEstimator,
-                       arm_frame, decode_telemetry, set_gains_frame, zero_frame)
+from .protocol import (TYPE_ESC_STATUS, TYPE_IMU, TYPE_LOG, EscStatus, FrameParser, Imu, SeqTracker, TelemetryV3,
+                       VelocityEstimator, arm_frame, decode_telemetry, set_gains_frame, zero_frame)
 
 CSV_HEADER = ["t_us", "pend_counts", "fly_counts", "pend_ppr", "fly_ppr", "theta", "theta_dot", "phi", "phi_dot",
               "tau", "u_q", "mode", "flags"]
@@ -37,6 +37,15 @@ def _print_sample(seq: int, s, fly_dps):
         fly_text = f"{fly_dps:8.1f}" if fly_dps is not None else f"{'-':>8}"
         print(f"#{seq:5d} t={s.t_us / 1e6:10.6f} s  pend={s.pend_counts:8d} ({s.pend_deg:9.2f} deg)  "
               f"fly={s.fly_counts:8d} ({s.fly_deg:10.2f} deg, {fly_text} deg/s)  v2")
+
+
+def _print_imu(seq: int, m: Imu):
+    f = m.acc_ms2
+    w = m.gyr_rad_s
+    temp = m.temperature_c
+    print(f"#{seq:5d} t={m.t_us / 1e6:10.6f} s  imu  f=({f[0]:+7.3f}, {f[1]:+7.3f}, {f[2]:+7.3f}) m/s2  "
+          f"w=({w[0]:+7.3f}, {w[1]:+7.3f}, {w[2]:+7.3f}) rad/s  "
+          f"T={'-' if temp is None else f'{temp:.1f}'} C  errors {m.read_errors}")
 
 
 def main():
@@ -106,6 +115,9 @@ def main():
                         if not args.stats and (changed or time.time() - last_esc_time >= 1.0):
                             print(f"[esc] {line}")
                             last_esc_line, last_esc_time = line, time.time()
+                    elif f.type == TYPE_IMU:
+                        if not args.stats:
+                            _print_imu(f.seq, Imu.decode(f.payload))
                     elif f.type == TYPE_LOG:
                         print(f"[log] {f.payload.decode(errors='replace')}")
                     elif not args.stats:
@@ -118,7 +130,7 @@ def main():
 
     span = ((last_t - first_t) & 0xFFFFFFFF) / 1e6 if n_tel > 1 else 0.0
     rate = (n_tel - 1) / span if span > 0 else 0.0
-    print(f"frames: {sum(counts.values())} (telemetry {n_tel}, esc {counts.get(TYPE_ESC_STATUS, 0)}, log {counts.get(TYPE_LOG, 0)}), "
+    print(f"frames: {sum(counts.values())} (telemetry {n_tel}, imu {counts.get(TYPE_IMU, 0)}, esc {counts.get(TYPE_ESC_STATUS, 0)}, log {counts.get(TYPE_LOG, 0)}), "
           f"rate {rate:.1f} Hz, lost {seq.lost}, crc errors {parser.crc_errors}, "
           f"false syncs {parser.false_syncs}, skipped bytes {parser.skipped_bytes}", file=sys.stderr)
 

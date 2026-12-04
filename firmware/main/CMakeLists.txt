@@ -49,7 +49,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/app.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/balance_controller.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/bmx160.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/encoder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/i2c.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/irq_handlers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/esc_client.cpp
     # Shared by both firmwares (firmware/common): UART, IRQ dispatcher, frame layer

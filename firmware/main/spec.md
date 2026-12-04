@@ -23,7 +23,7 @@ flowchart LR
     PC <-->|"USB: ST-LINK VCP<br>USART2 PA2/PA3, 115200 Bd"| NUC
     NUC <-->|"5 V, GND<br>A/B/X → PA6/PA7/PB0<br>TIM3 CH1/CH2/CH3"| ENCP
     NUC -->|"PA0, TIM2_CH1"| LED
-    NUC -.-|"I2C or SPI (open)"| IMU
+    NUC <-->|"3.3 V, GND<br>I2C3 400 kHz<br>SCL → PA8, SDA ↔ PC9"| IMU
     NUC <-->|"USART1, 1 Mbaud<br>PA9 TX → J3-4 (G431 PA15)<br>PA10 RX ← J3-2 (G431 PB3)"| ESC
     NUC <-->|"5 V, GND<br>A/B/X → PB6/PB7/PB8<br>TIM4 CH1/CH2/CH3"| ENCF
     PSU ==>|"12 V, GND"| ESC
@@ -32,7 +32,7 @@ flowchart LR
     ENCF -->|"Y-cable: A/B/X → J8-1/2/3<br>GND → J8-5"| ESC
 ```
 
-Thick lines carry motor power, thin lines signals (the encoders also get 5 V and GND from the Nucleo), dashed lines are still open. All GNDs are tied to a common ground. Pin details are in [Pinout](#pinout).
+Thick lines carry motor power, thin lines signals (the encoders also get 5 V and GND from the Nucleo, the IMU 3.3 V and GND). All GNDs are tied to a common ground. Pin details are in [Pinout](#pinout).
 
 ## Pinout
 
@@ -77,6 +77,21 @@ Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°).
 | Power | J8-4 5V (ESC output) | - (not connected) |
 | Power | J8-5 GND | Common GND |
 
+### IMU (BMX160 on DFRobot SEN0373)
+
+Mounted at the pendulum tip. The module is wired for I2C only (see [Notes](#notes)): 7-bit address 0x68 (SDO pulled low on the module), I2C3 at 400 kHz, driver `Bmx160` on `I2CBus` (`Core/Inc/bmx160.hpp`, `Core/Inc/i2c.hpp`), see [IMU](#imu).
+
+| Type | Module signal | Connected to |
+| --- | --- | --- |
+| Power | VCC (3.3–5 V, module LDO to 3.0 V) | 3V3 |
+| Power | GND | Common GND |
+| I/O | SCL | I2C3_SCL, PA8 (AF4), open drain, internal pull-up |
+| I/O | SDA | I2C3_SDA, PC9 (AF4), open drain, internal pull-up |
+| Input | CSB1 | - (not connected: 10 kΩ pull-up on the module selects I2C) |
+| Output | INT1, INT2 | - (not connected yet; INT1 could trigger the read on data-ready) |
+
+**Pull-ups:** the module has 10 kΩ on both sides of its 2N7002 level shifters (R14/R15 to its 3.0 V, R16/R17 to VCC), about 5 kΩ in effect; the F4's internal pull-ups (~40 kΩ) add little and only keep the lines defined while the module is unplugged. VCC on 3.3 V keeps the bus at 3.3 V (PA8 and PC9 are 5 V tolerant, so 5 V would work too). With a long cable up the pendulum, rising edges slow down: if the read error counter climbs, add 2.2–4.7 kΩ to 3.3 V at the Nucleo or lower the bus speed to 100 kHz in `app.cpp`.
+
 ### Heartbeat LED
 
 | Type | Pins naming | Connected to |
@@ -91,6 +106,8 @@ Resolution: DIP switch 0000 = 2048 PPR, 8192 counts per revolution (0.044°).
 | TIM3 | 16 bit | Pendulum encoder | Encoder mode 3 (x4) on CH1/CH2, CH3 input capture of the index |
 | TIM4 | 16 bit | Flywheel encoder | Encoder mode 3 (x4) on CH1/CH2, CH3 input capture of the index |
 | TIM5 | 32 bit | Microsecond timestamp | Free-running up-counter at 1 MHz, no pins |
+
+Other peripherals: USART2 host link, USART1 ESC link, I2C3 IMU (interrupts I2C3_EV/I2C3_ER, priority 3).
 
 ## Host protocol
 
@@ -122,6 +139,7 @@ Overhead: 8 bytes per frame.
 | 0x03 | F4 → PC | (retired) | - | Telemetry v2 (encoders only, 200 Hz), replaced by v3; the host still decodes it for old recordings |
 | 0x04 | F4 → PC | ESC status | 50 Hz | Relayed state of the flywheel ESC and link health, see below (19 bytes) |
 | 0x05 | F4 → PC | Telemetry v3 | 100 Hz | Encoders and balance controller, see below (42 bytes) |
+| 0x06 | F4 → PC | IMU | 100 Hz | BMX160 raw accelerometer, gyroscope and temperature, see below (27 bytes) |
 | 0x20 | PC → F4 | Set gains | command | k1..k4, see [Commands](#commands-pc--f4) (16 bytes) |
 | 0x21 | PC → F4 | Arm | command | 0 disarm, 1 arm (1 byte) |
 | 0x22 | PC → F4 | Zero | command | none (0 bytes) |
@@ -163,7 +181,26 @@ Relayed from the status frames the ESC sends to the F4 (see [`../esc/spec.md`](.
 | 13 | uint32 | status_rx | Status frames received from the ESC since power-up |
 | 17 | uint16 | link_errors | Frames on the ESC link rejected (CRC errors and false syncs) since power-up |
 
-27 bytes per frame, 1.35 kB/s at 50 Hz. Together with the telemetry the host link carries about 6.4 kB/s, 55 % of 115200 Bd.
+27 bytes per frame, 1.35 kB/s at 50 Hz.
+
+### IMU (type 0x06)
+
+One burst read of the BMX160, sent once per completed read (100 Hz), raw register values plus the ranges to convert them, like the encoder counts with their PPR. No frame while the sensor is not initialized; the reason comes as a log line.
+
+| Offset | Type | Field | Description |
+| --- | --- | --- | --- |
+| 0 | uint32 | t_us | TIM5 timestamp at the start of the I2C read in µs (same clock as the telemetry) |
+| 4 | int16[3] | acc | Accelerometer x, y, z in LSB: f = acc / 32768 · acc_fs_g · 9.80665 m/s² |
+| 10 | int16[3] | gyr | Gyroscope x, y, z in LSB: ω = gyr / 32800 · gyr_fs_dps · π/180 rad/s |
+| 16 | int16 | temperature | 23 °C + temperature / 512; −32768 (0x8000): invalid |
+| 18 | uint32 | sensor_time | Sensor clock, 24 bit, 39.0625 µs per LSB; shows how the sensor's sampling drifts against the reads |
+| 22 | uint16 | gyr_fs_dps | Gyroscope full scale: 125, 250, 500, 1000, 2000 °/s |
+| 24 | uint8 | acc_fs_g | Accelerometer full scale: 2, 4, 8, 16 g |
+| 25 | uint16 | read_errors | Failed I2C reads since power-up, saturates at 65535 |
+
+35 bytes per frame, 3.5 kB/s at 100 Hz. The accelerometer measures specific force f = a − g in the sensor's axes (at rest and flat: z = +9.81 m/s²), the gyroscope the angular rate of the sensor (right-hand rule, BMX160 datasheet section 5.2). The gyro sensitivity is 32800 LSB per full scale (16.4 LSB/(°/s) at ±2000 °/s), not 32768.
+
+**Link load:** telemetry 5.0 kB/s + ESC status 1.35 kB/s + IMU 3.5 kB/s = 9.85 kB/s, 86 % of 115200 Bd (11.52 kB/s). This fits, but leaves little room for more data; the next addition needs a higher baud rate (e.g. 230400 Bd, not yet tested with this ST-LINK) or lower frame rates.
 
 ### Commands (PC → F4)
 
@@ -199,17 +236,23 @@ Any mode other than OFF goes to OFF when the ESC link is lost (no status for 50 
 
 **Why 6 V, 3° and the release** (first tests, December 2026): with 3 V the wheel's speed range ends at about 21 rad/s, where the back-EMF cancels the whole voltage and the motor has no torque left. Engaging at up to 10° with a hand still holding the pendulum used that range up within 0.1 s: the hand took the reaction torque, the wheel ran at its limit, u_q stayed at −3 V and φ wound up to 800 rad, while the pendulum stood still at 0.2° by pivot friction. To slow the wheel, the controller first has to lean the pendulum, which needs torque it no longer had. The simulation (`hold_s`) reproduces this: at 6 V a hand may hold the pendulum about 100 ms after engaging at 3°, 200 ms at 1°; at 3 V about half that. A controller stuck in saturation now gives up after 0.5 s instead of spinning indefinitely.
 
+## IMU
+
+`Bmx160` (`Core/Inc/bmx160.hpp`) runs in the 1 kHz loop and never blocks; `I2CBus` (`Core/Inc/i2c.hpp`) moves the transfers on in its interrupts (register-level, no HAL; the CubeMX handlers in `stm32f4xx_it.c` forward to it).
+
+1. **Initialization**, one register access per millisecond: soft reset (wait 15 ms), chip ID = 0xD8, accelerometer to normal mode (wait 4 ms), gyroscope to normal mode (wait 81 ms), ACC_CONF / ACC_RANGE / GYR_CONF / GYR_RANGE, then read back the power mode, all four configuration registers and ERR_REG. A failure is logged (`BMX160 init failed at <step>: ...`, each kind once) and the sequence starts over after 1 s, so the sensor can be plugged in later. Success: log `BMX160 running: +-4 g, +-1000 deg/s`.
+2. **Configuration** (`app.cpp`): ±4 g, ±1000 °/s, both at ODR 100 Hz with the normal filter (−3 dB at 40.5 Hz / 39.9 Hz). The magnetometer stays off.
+3. **Reading:** every 10 ms a 22-byte burst from 0x0C (gyro, accel, sensor time, status, interrupt status, temperature), about 0.6 ms on the bus at 400 kHz. The read is not synchronized to the sensor's sampling, so a sample is 0–10 ms old. 10 failed reads in a row start the initialization again.
+4. **I2C errors:** a NACK or bus error ends the transfer; a transfer still running after 2 ms is aborted, the peripheral reset and the bus recovered (up to 9 SCL pulses by hand free a slave that holds SDA low, e.g. after an MCU reset in the middle of a read).
+
 ## Notes
 
 - **Clock:** internal HSI 16 MHz → PLL → 180 MHz (over-drive, 5 flash wait states), APB1 45 MHz (timers 90 MHz), APB2 90 MHz (timers 180 MHz). The Nucleo's HSE crystal (X3) is not populated. 180 MHz are needed for the 1 Mbaud ESC link: at the 16 MHz default the F4 had only 160 cycles per received byte and the ESC's status frames overran. Baud rates and timer prescalers are computed from the actual bus clocks at runtime.
 - **5 V encoder signals:** the AMT103 runs on 5 V and its outputs reach about 4.2 V. All encoder pins (PA6, PA7, PB0, PB6, PB7, PB8) are 5 V tolerant (FT) per the F446 datasheet pin table, as long as they are not in analog mode.
 - **TIM4 instead of TIM5 for the flywheel:** in this package TIM5 only exists on PA0-PA3, which collides with the heartbeat LED (PA0) and the Nucleo's virtual COM port (PA2/PA3). TIM4 is only available on PB6-PB9. TIM5 is still used, but only internally as the timestamp counter, without pins.
-- **Open: BMX160 IMU interface.** The BMX160 supports I2C and SPI. I2C1 is out (PB6/PB7 taken by TIM4, PB8 by the flywheel index). Free options per the F446 datasheet, all pins FT:
-  - I2C2: SCL PB10, SDA PC12 (AF4). PB11 is not bonded out in LQFP64.
-  - I2C3: SCL PA8, SDA PC9 (AF4).
-  - SPI2: SCK PB13, MISO PB14, MOSI PB15 (AF5), CS on any GPIO, e.g. PB12.
-  - SPI3: SCK PC10, MISO PC11, MOSI PC12 (AF6), CS on any GPIO.
-  - **References:** BMX160 datasheet Rev. 1.2 ([`hardware/datasheets/BMX160_datasheet.pdf`](../../hardware/datasheets/BMX160_datasheet.pdf)), module schematic ([`SEN0373_BMX160_module_schematic_v1.0.pdf`](../../hardware/datasheets/SEN0373_BMX160_module_schematic_v1.0.pdf)), DFRobot's Arduino driver as a reference for the init sequence ([`../third_party/DFRobot_BMX160/`](../third_party/DFRobot_BMX160/)). The SEN0373 module is wired for I2C (SDA/SCL through 2N7002 level shifters on the module), so I2C2 or I2C3 is the natural choice.
+- **BMX160 IMU on I2C3.** The BMX160 supports I2C and SPI, but the SEN0373 module is wired for I2C only: SDO (MISO in SPI mode) is tied low through R1 as the address select and is not on the header, and SDA/SCL pass through 2N7002 level shifters. I2C1 is out (PB6/PB7 taken by TIM4, PB8 by the flywheel index); I2C2 (SCL PB10, SDA PC12, AF4) stays free. Both I2C3 pins are FT.
+  - **Why no vendor driver:** for accelerometer and gyroscope the BMX160 is a plain register device (no firmware upload, no calibration tables). Only the magnetometer would need Bosch's driver (indirect access to the internal BMM150, trim registers, compensation), and it is not used.
+  - **References:** BMX160 datasheet Rev. 1.2 ([`hardware/datasheets/BMX160_datasheet.pdf`](../../hardware/datasheets/BMX160_datasheet.pdf)), module schematic ([`SEN0373_BMX160_module_schematic_v1.0.pdf`](../../hardware/datasheets/SEN0373_BMX160_module_schematic_v1.0.pdf)), DFRobot's Arduino driver ([`../third_party/DFRobot_BMX160/`](../third_party/DFRobot_BMX160/)), STM32F446 reference manual RM0390 section 27 for the I2C peripheral ([`STM32F44_reference_manual.pdf`](../../hardware/datasheets/STM32F44_reference_manual.pdf)).
 - **TIM3 and TIM4 are 16 bit:** `Encoder::update()` adds the signed 16-bit difference to the last read to a 32-bit position, so any PPR works, including ones that are not a power of two (e.g. 200 PPR). The only condition is that fewer than 32768 counts pass between two `update()` calls: `update()` runs every 1 ms, so at 2048 PPR (8192 counts per revolution) that allows 4 revolutions per call, i.e. 240000 rpm, far above the AMT103's 7500 rpm limit at this resolution.
 - **ESC UART:** the ESC's USART2 RX line PB4 (J3-3) is also driven by the ST-LINK on the ESC's daughterboard (R23/R24). The ESC's normal build therefore receives on PA15 (J3-4, the unused drone PWM input, USART2_RX on AF7), and J3-3 stays unconnected. The daughterboard stays on for flashing and R23/R24 stay fitted; its ST-LINK only listens on the ESC's TX line PB3. USART2 on the F4 (PA2/PA3) stays free for the Nucleo's own virtual COM port.
 - **Flywheel encoder Y-cable:** the ESC's FOC needs the flywheel encoder on its J8 pads, and the F4 reads it too, so both connect in parallel to the same AMT103 outputs (see [Flywheel encoder](#flywheel-encoder-amt103)).

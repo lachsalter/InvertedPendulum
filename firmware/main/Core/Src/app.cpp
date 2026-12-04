@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    app.cpp
- * @brief   Application entry: heartbeat LED, encoders, balance controller, ESC link, host link
+ * @brief   Application entry: heartbeat LED, encoders, balance controller, ESC link, IMU, host link
  ******************************************************************************
  * - Heartbeat: TIM2 channel 1 in output-compare toggle mode drives PA0 (AF1)
  *   directly; the interrupt moves the compare value half a period ahead -> 1 Hz.
@@ -14,6 +14,9 @@
  *   at 50 Hz, log text; commands from the PC: gains, arm/disarm, zero.
  * - ESC link: USART1 (PA9 TX -> J3-4, PA10 RX <- J3-2), 1 Mbaud, one command per
  *   millisecond, see firmware/esc/spec.md.
+ * - IMU: BMX160 (DFRobot SEN0373) on I2C3 (PA8 SCL, PC9 SDA), 400 kHz, interrupt-driven;
+ *   accel and gyro read at 100 Hz and sent raw to the host (IMU frame). Not used by
+ *   the controller yet.
  * - Timestamps: TIM5 as free-running microsecond counter.
  *
  * CubeMX only provides HAL_Init, the clock setup and its peripheral init; the
@@ -28,12 +31,14 @@
 #include <cstring>
 
 #include "balance_controller.hpp"
+#include "bmx160.hpp"
 #include "com.hpp"
 #include "encoder.hpp"
 #include "hw.hpp"
 #include "esc_client.hpp"
 #include "esc_protocol.hpp"
 #include "host_protocol.hpp"
+#include "i2c.hpp"
 #include "packet.hpp"
 #include "timebase.hpp"
 
@@ -77,6 +82,18 @@ constexpr BalanceController::Config CONTROLLER_CONFIG{
     {-5.8832f, -0.30644f, -0.0018831f, -0.0072725f},
 };
 BalanceController controller(CONTROLLER_CONFIG);
+
+// BMX160 on the SEN0373 module: SDO pulled low on the module -> address 0x68. The module
+// has 10 kOhm pull-ups on both sides of its level shifters; the internal ones only keep
+// the lines defined while it is unplugged.
+I2CBus imu_bus({I2C3, I2C3_EV_IRQn, I2C3_ER_IRQn, {GPIOA, 8, 4}, {GPIOC, 9, 4},
+                400000u, 2000u, true});
+Bmx160 imu({&imu_bus, 0x68,
+            bmx160::AccRange::G4, bmx160::Odr::HZ100, bmx160::Filter::NORMAL,
+            bmx160::GyrRange::DPS1000, bmx160::Odr::HZ100, bmx160::Filter::NORMAL,
+            10000u,      // read every 10 ms (100 Hz)
+            1000000u,    // retry a failed initialization after 1 s
+            10u});       // 10 failed reads in a row -> initialize again
 
 
 void heartbeat_init()
@@ -193,6 +210,25 @@ void send_telemetry(uint32_t t_us)
 }
 
 
+void send_imu(const Bmx160Sample& s)
+{
+    host::Imu m{};
+    m.t_us = s.t_us;
+    for (int i = 0; i < 3; i++)
+    {
+        m.acc[i] = s.acc[i];
+        m.gyr[i] = s.gyr[i];
+    }
+    m.temperature = s.temperature;
+    m.sensor_time = s.sensor_time;
+    m.gyr_fs_dps = imu.gyr_full_scale_dps();
+    m.acc_fs_g = imu.acc_full_scale_g();
+    const uint32_t errors = imu.read_errors();
+    m.read_errors = static_cast<uint16_t>(errors > 0xFFFFu ? 0xFFFFu : errors);
+    frames.send(host::Type::IMU, m);
+}
+
+
 void send_esc_status(uint32_t now_ms)
 {
     const esc::Status& st = esc_link.status();
@@ -235,8 +271,9 @@ extern "C" void run_app(void)
     esc_uart.initialize();
     pendulum.initialize();
     flywheel.initialize();
+    imu_bus.initialize();  // after timebase: the bus recovery times its SCL pulses with it
 
-    log("InvertedPendulum firmware: NUCLEO-F446RE, 1 kHz LQR, telemetry v3 at 100 Hz, ESC link");
+    log("InvertedPendulum firmware: NUCLEO-F446RE, 1 kHz LQR, telemetry v3 at 100 Hz, ESC link, BMX160 at 100 Hz");
     log_gains("default gains");
 
     uint32_t last_ms = HAL_GetTick();
@@ -273,6 +310,18 @@ extern "C" void run_app(void)
         esc_link.service(now_ms);
 
         if (const char* event = controller.take_event())
+        {
+            log(event);
+        }
+
+        // IMU: never blocks; a read started here completes within about 0.6 ms
+        imu.service(now_us);
+        Bmx160Sample imu_sample;
+        if (imu.take_sample(imu_sample))
+        {
+            send_imu(imu_sample);
+        }
+        if (const char* event = imu.take_event())
         {
             log(event);
         }

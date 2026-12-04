@@ -21,9 +21,9 @@ The COM port number is the one Windows assigns to "STMicroelectronics STLink Vir
 
 ## Layout
 
-- `src/pendulum_telemetry/protocol.py`: frame parser, CRC, payload types (telemetry v3, and v2 for old recordings), command frames. Reusable for the GUI.
+- `src/pendulum_telemetry/protocol.py`: frame parser, CRC, payload types (telemetry v3, and v2 for old recordings; IMU with conversion to SI units), command frames. Reusable for the GUI.
 - `src/pendulum_telemetry/cli.py`: the `pendulum-telemetry` command.
-- `src/pendulum_telemetry/gui.py`: the `pendulum-telemetry-gui` live view: pendulum angle (from upright once zeroed), flywheel angle, flywheel speed (the firmware's 20 ms estimate and the host's over an adjustable window, `--window-ms`), voltage setpoint u_q; gain fields and Zero / Arm / Disarm buttons.
+- `src/pendulum_telemetry/gui.py`: the `pendulum-telemetry-gui` live view: four plots on a shared time axis, each with a dropdown for what it shows: pendulum angle (from upright once zeroed) and speed, flywheel angle and speed (the firmware's 20 ms estimate and the host's over an adjustable window, `--window-ms`), torque τ, voltage setpoint u_q, and the BMX160 IMU in SI units (specific force f in m/s² and angular rate ω in rad/s, per axis or x/y/z together, |f|, temperature). Gain fields and Zero / Arm / Disarm buttons.
 - `tests/`: pytest tests for the protocol.
 - `scripts/esc_ke_step.py`: measures the back-EMF constant k_e on the ESC bench console (voltage steps, steady-state speeds, line fit). Run `uv run python scripts/esc_ke_step.py <ESC port>`; setup and results in [`measurements/README.md`](../measurements/README.md#gegen-emk-konstante-ke).
 - `scripts/iw_pulse.py`: measures the wheel inertia I_w and k_t with voltage pulses on the hanging pendulum (angular momentum balance from the Nucleo's telemetry while the ESC bench console applies the pulses). Run `uv run python scripts/iw_pulse.py <Nucleo port> <ESC port>`, or `--analyze <csv>` to evaluate a recording again; see [`measurements/README.md`](../measurements/README.md#radträgheit-iw-und-drehmomentkonstante-kt).

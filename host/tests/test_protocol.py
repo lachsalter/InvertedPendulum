@@ -136,3 +136,42 @@ def test_esc_status_roundtrip_and_summary():
     assert decoded.link_ok and decoded.enable
     assert "12.05 V" in decoded.summary()
     assert EscStatus(3, 0, 0, 0, 0.0, 0.0, 0, 0).summary() == "ESC: no link"
+
+
+def test_imu_roundtrip_and_si_units():
+    import math
+
+    from pendulum_telemetry.protocol import IMU_TEMPERATURE_INVALID, TYPE_IMU, Imu
+    m = Imu(t_us=1234, acc_x=8192, acc_y=-4096, acc_z=0, gyr_x=32800 // 4, gyr_y=-328, gyr_z=0,
+            temperature=512, sensor_time=0xABCDEF, gyr_fs_dps=1000, acc_fs_g=4, read_errors=3)
+    payload = m.encode()
+    assert len(payload) == 27
+    frames = FrameParser().feed(encode_frame(TYPE_IMU, 5, payload))
+    assert frames[0].type == TYPE_IMU
+    decoded = Imu.decode(frames[0].payload)
+    assert decoded == m
+    fx, fy, fz = decoded.acc_ms2
+    assert math.isclose(fx, 9.80665)            # 8192 LSB = 1 g at +-4 g
+    assert math.isclose(fy, -9.80665 / 2) and fz == 0.0
+    wx, wy, _ = decoded.gyr_rad_s
+    assert math.isclose(wx, math.radians(250))  # a quarter of 32800 LSB at +-1000 deg/s
+    assert math.isclose(wy, -math.radians(10))  # 32.8 LSB/(deg/s) at +-1000 deg/s
+    assert decoded.temperature_c == 24.0
+    invalid = Imu(**{**m.__dict__, "temperature": IMU_TEMPERATURE_INVALID})
+    assert invalid.temperature_c is None
+
+
+def test_time_unwrapper_out_of_order_wrap_and_restart():
+    from pendulum_telemetry.protocol import TimeUnwrapper
+    clock = TimeUnwrapper(max_gap_us=1_000_000, step_s=0.01)
+    t0 = 0xFFFFFFFF - 5000  # the 32-bit timestamp wraps during the test
+    assert clock.update(t0) == (0.0, False)
+    t, restarted = clock.update((t0 + 10_000) & 0xFFFFFFFF)  # across the wrap
+    assert abs(t - 0.010) < 1e-12 and not restarted
+    t, _ = clock.update((t0 + 9_000) & 0xFFFFFFFF)  # IMU frame stamped a little earlier
+    assert abs(t - 0.009) < 1e-12
+    assert abs(clock.t_s - 0.010) < 1e-12           # the axis does not move back
+    t, restarted = clock.update(3_000_000)         # firmware restart: a jump of more than 1 s
+    assert restarted and abs(t - 0.020) < 1e-12
+    t, _ = clock.update(3_010_000)
+    assert abs(t - 0.030) < 1e-12

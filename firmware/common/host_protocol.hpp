@@ -22,6 +22,7 @@ enum class Type : uint8_t
     // 0x03: telemetry v2, retired (replaced by v3; the host still decodes old recordings)
     ESC_STATUS = 0x04,
     TELEMETRY_V3 = 0x05,
+    IMU = 0x06,
 
     // PC -> F4
     SET_GAINS = 0x20,
@@ -47,6 +48,20 @@ struct __attribute__((packed)) TelemetryV3
     uint8_t flags;      // FLAG_* bits
 };
 static_assert(sizeof(TelemetryV3) == 42, "TelemetryV3 must match the host protocol in spec.md");
+
+// BMX160 accelerometer and gyroscope, raw register values of one burst read
+struct __attribute__((packed)) Imu
+{
+    uint32_t t_us;          // TIM5 time at the start of the I2C read
+    int16_t acc[3];         // x, y, z in LSB, 32768 LSB = acc_fs_g (specific force)
+    int16_t gyr[3];         // x, y, z in LSB, 32800 LSB = gyr_fs_dps (16.4 LSB/(deg/s) at 2000)
+    int16_t temperature;    // 23 degC + raw / 512; INT16_MIN: invalid
+    uint32_t sensor_time;   // 24-bit sensor clock, 39.0625 us per LSB
+    uint16_t gyr_fs_dps;    // gyro full scale: 125 .. 2000 deg/s
+    uint8_t acc_fs_g;       // accel full scale: 2, 4, 8, 16 g
+    uint16_t read_errors;   // failed I2C reads since power-up (saturates)
+};
+static_assert(sizeof(Imu) == 27, "Imu must match the host protocol in spec.md");
 
 enum class Mode : uint8_t
 {

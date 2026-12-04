@@ -9,6 +9,10 @@ CRC-16/CCITT-FALSE over type..payload.
         if sample:
             sample.pend_deg, sample.fly_deg
 
+        elif frame.type == TYPE_IMU:
+            imu = Imu.decode(frame.payload)  # BMX160 raw values, SI units as properties
+            imu.acc_ms2, imu.gyr_rad_s, imu.temperature_c
+
     ser.write(set_gains_frame([-2.74, -0.286, -0.0063, -0.0083]))   # commands to the F4
 
 The encoder resolutions (PPR) come with every telemetry frame, so the host has no copy
@@ -30,6 +34,7 @@ TYPE_LOG = 0x02
 TYPE_TELEMETRY_V2 = 0x03  # retired in the firmware, still decoded for old recordings
 TYPE_ESC_STATUS = 0x04
 TYPE_TELEMETRY_V3 = 0x05
+TYPE_IMU = 0x06
 
 # PC -> F4
 TYPE_SET_GAINS = 0x20
@@ -38,7 +43,7 @@ TYPE_ZERO = 0x22
 
 # Payload length of types with a fixed size: a header announcing anything else is a
 # false sync and is rejected immediately instead of waiting for len bytes.
-FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19, TYPE_TELEMETRY_V3: 42,
+FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19, TYPE_TELEMETRY_V3: 42, TYPE_IMU: 27,
                 TYPE_SET_GAINS: 16, TYPE_ARM: 1, TYPE_ZERO: 0}
 
 
@@ -170,6 +175,61 @@ def decode_telemetry(frame: "Frame") -> "TelemetryV3 | TelemetryV2 | None":
     return None
 
 
+STANDARD_GRAVITY = 9.80665  # m/s^2 per g
+IMU_TEMPERATURE_INVALID = -32768
+IMU_SENSOR_TIME_US = 39.0625  # per LSB of the 24-bit sensor clock
+
+
+@dataclass
+class Imu:
+    """BMX160 accelerometer and gyroscope, raw values of one burst read (100 Hz).
+
+    acc is the specific force f = a - g in the sensor's axes (at rest and flat: z = +1 g),
+    gyr the angular rate of the sensor (right-hand rule). The full scales come with every
+    frame, like the encoder PPR, so the host needs no copy of the firmware's configuration.
+    """
+    t_us: int
+    acc_x: int
+    acc_y: int
+    acc_z: int
+    gyr_x: int
+    gyr_y: int
+    gyr_z: int
+    temperature: int     # 23 degC + raw / 512, IMU_TEMPERATURE_INVALID: no value
+    sensor_time: int     # 24-bit sensor clock, IMU_SENSOR_TIME_US per LSB
+    gyr_fs_dps: int      # gyro full scale, 125 .. 2000 deg/s
+    acc_fs_g: int        # accel full scale, 2 .. 16 g
+    read_errors: int     # failed I2C reads since power-up
+
+    FORMAT = struct.Struct("<I3h3hhIHBH")  # 27 bytes
+
+    @classmethod
+    def decode(cls, payload: bytes) -> "Imu":
+        return cls(*cls.FORMAT.unpack(payload))
+
+    def encode(self) -> bytes:
+        return self.FORMAT.pack(self.t_us, self.acc_x, self.acc_y, self.acc_z, self.gyr_x, self.gyr_y, self.gyr_z,
+                                self.temperature, self.sensor_time, self.gyr_fs_dps, self.acc_fs_g, self.read_errors)
+
+    @property
+    def acc_ms2(self) -> tuple[float, float, float]:
+        """Specific force in m/s^2: 32768 LSB = full scale."""
+        k = self.acc_fs_g * STANDARD_GRAVITY / 32768
+        return self.acc_x * k, self.acc_y * k, self.acc_z * k
+
+    @property
+    def gyr_rad_s(self) -> tuple[float, float, float]:
+        """Angular rate in rad/s: 32800 LSB = full scale (16.4 LSB/(deg/s) at 2000 deg/s)."""
+        k = math.radians(self.gyr_fs_dps / 32800)
+        return self.gyr_x * k, self.gyr_y * k, self.gyr_z * k
+
+    @property
+    def temperature_c(self) -> float | None:
+        if self.temperature == IMU_TEMPERATURE_INVALID:
+            return None
+        return 23.0 + self.temperature / 512
+
+
 ESC_STATES = {0: "BOOT", 1: "WAIT_HOST", 2: "ALIGN", 3: "IDLE", 4: "RUN", 5: "FAULT"}
 ESC_FAULTS = ("timeout", "overvoltage", "undervoltage", "overtemperature", "overcurrent", "encoder", "overspeed")
 
@@ -297,6 +357,43 @@ class VelocityEstimator:
         if dt_us == 0 or dt_us < self.window_us:
             return None
         return counts_to_deg(counts - c0, ppr) / (dt_us * 1e-6)
+
+
+class TimeUnwrapper:
+    """Continuous time axis in seconds from the firmware's wrapping 32-bit microsecond timestamps.
+
+    All frame types stamp with the same clock (TIM5), but they do not arrive in timestamp
+    order: an IMU frame carries the start of its I2C read, a little before the telemetry
+    frame sent just ahead of it. So a timestamp may lie slightly behind the newest one;
+    it gets its own place on the axis without moving the axis back. A jump of more than
+    max_gap_us in either direction is a firmware restart (timestamps start over): the
+    axis continues one step_s after the newest point instead of jumping.
+    """
+
+    def __init__(self, max_gap_us: int = 1_000_000, step_s: float = 0.01):
+        self.max_gap_us = max_gap_us
+        self.step_s = step_s
+        self.last_us = None
+        self.t_s = 0.0  # time of the newest timestamp
+
+    def update(self, t_us: int) -> tuple[float, bool]:
+        """Seconds on the axis for t_us, and whether a restart was detected just now."""
+        if self.last_us is None:
+            self.last_us = t_us
+            return self.t_s, False
+        d_us = ((t_us - self.last_us + 0x80000000) & 0xFFFFFFFF) - 0x80000000  # signed, across the wrap
+        if abs(d_us) > self.max_gap_us:
+            self.t_s += self.step_s
+            self.last_us = t_us
+            return self.t_s, True
+        t = self.t_s + d_us * 1e-6
+        if d_us > 0:
+            self.t_s, self.last_us = t, t_us
+        return t, False
+
+    def reset(self):
+        """Continue the axis from here with the next timestamp (e.g. after a reconnect)."""
+        self.last_us = None
 
 
 class SeqTracker:

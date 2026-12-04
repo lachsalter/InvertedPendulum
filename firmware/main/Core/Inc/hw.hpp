@@ -28,16 +28,33 @@ inline void enable_gpio_clock(GPIO_TypeDef* port)
     (void)RCC->AHB1ENR;  // read back: let the clock enable take effect
 }
 
-inline void configure_af(const GpioPin& p, bool pull_up = false)
+// open_drain: output stage only pulls low (I2C); otherwise push-pull
+inline void configure_af(const GpioPin& p, bool pull_up = false, bool open_drain = false)
 {
     enable_gpio_clock(p.port);
     const uint32_t shift2 = 2u * p.pin;
     p.port->PUPDR = (p.port->PUPDR & ~(3u << shift2)) | ((pull_up ? 1u : 0u) << shift2);
+    if (open_drain) p.port->OTYPER |= 1u << p.pin;
+    else            p.port->OTYPER &= ~(1u << p.pin);
     const uint32_t shift4 = 4u * (p.pin % 8u);
     p.port->AFR[p.pin / 8u] = (p.port->AFR[p.pin / 8u] & ~(0xFu << shift4))
                             | (static_cast<uint32_t>(p.af) << shift4);
     p.port->MODER = (p.port->MODER & ~(3u << shift2)) | (2u << shift2);
 }
+
+// Plain open-drain GPIO output (bit-banged I2C bus recovery), released (high) first
+inline void configure_output_od(const GpioPin& p, bool pull_up = false)
+{
+    enable_gpio_clock(p.port);
+    const uint32_t shift2 = 2u * p.pin;
+    p.port->BSRR = 1u << p.pin;  // released before the pin becomes an output
+    p.port->PUPDR = (p.port->PUPDR & ~(3u << shift2)) | ((pull_up ? 1u : 0u) << shift2);
+    p.port->OTYPER |= 1u << p.pin;
+    p.port->MODER = (p.port->MODER & ~(3u << shift2)) | (1u << shift2);
+}
+
+inline void gpio_write(const GpioPin& p, bool high) { p.port->BSRR = high ? (1u << p.pin) : (1u << (p.pin + 16u)); }
+inline bool gpio_read(const GpioPin& p) { return p.port->IDR & (1u << p.pin); }
 
 inline uint32_t pclk1_hz()
 {
@@ -83,6 +100,35 @@ inline void enable_clock(const TIM_TypeDef* tim)
     else if (tim == TIM8) RCC->APB2ENR |= RCC_APB2ENR_TIM8EN;
     (void)RCC->APB1ENR;
     (void)RCC->APB2ENR;
+}
+
+// Clock of an I2C: APB1 on the F4
+inline uint32_t bus_clock_hz(const I2C_TypeDef*)
+{
+    return pclk1_hz();
+}
+
+inline uint32_t apb1_bit(const I2C_TypeDef* i2c)
+{
+    if (i2c == I2C1) return RCC_APB1ENR_I2C1EN;
+    if (i2c == I2C2) return RCC_APB1ENR_I2C2EN;
+    if (i2c == I2C3) return RCC_APB1ENR_I2C3EN;
+    return 0u;
+}
+
+inline void enable_clock(const I2C_TypeDef* i2c)
+{
+    RCC->APB1ENR |= apb1_bit(i2c);
+    (void)RCC->APB1ENR;
+}
+
+// Pulse the peripheral reset: all I2C registers back to their reset values
+// (APB1RSTR and APB1ENR share the bit layout)
+inline void reset(const I2C_TypeDef* i2c)
+{
+    RCC->APB1RSTR |= apb1_bit(i2c);
+    (void)RCC->APB1RSTR;
+    RCC->APB1RSTR &= ~apb1_bit(i2c);
 }
 
 inline void enable_clock(const USART_TypeDef* uart)
