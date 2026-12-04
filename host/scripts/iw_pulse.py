@@ -41,7 +41,7 @@ import serial
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from esc_ke_step import Console, align, status  # noqa: E402
-from pendulum_telemetry.protocol import FrameParser, decode_telemetry  # noqa: E402
+from pendulum_telemetry.protocol import HOST_BAUD, FrameParser, decode_telemetry  # noqa: E402
 
 # Measured values (control.md, "Messwerte")
 J_DEFAULT = 0.00249      # I_p + I_w, kg m^2
@@ -60,7 +60,7 @@ class Telemetry(threading.Thread):
 
     def __init__(self, port):
         super().__init__(daemon=True)
-        self.ser = serial.Serial(port, 115200, timeout=0.05)
+        self.ser = serial.Serial(port, HOST_BAUD, timeout=0.05)
         self.ser.reset_input_buffer()
         self.rows = []          # (host_t, t_us, pend_counts, fly_counts, pend_ppr, fly_ppr, marker)
         self.lock = threading.Lock()

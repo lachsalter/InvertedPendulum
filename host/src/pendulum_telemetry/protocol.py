@@ -24,6 +24,8 @@ import struct
 from collections import deque
 from dataclasses import dataclass
 
+HOST_BAUD = 230400  # Nucleo's virtual COM port (firmware/main/spec.md, "Host protocol")
+
 SYNC = b"\xA5\x5A"
 HEADER = struct.Struct("<BBH")  # type, len, seq (after the sync word)
 CRC_SIZE = 2
@@ -35,6 +37,7 @@ TYPE_TELEMETRY_V2 = 0x03  # retired in the firmware, still decoded for old recor
 TYPE_ESC_STATUS = 0x04
 TYPE_TELEMETRY_V3 = 0x05
 TYPE_IMU = 0x06
+TYPE_IMU_ANGLE = 0x07
 
 # PC -> F4
 TYPE_SET_GAINS = 0x20
@@ -43,7 +46,7 @@ TYPE_ZERO = 0x22
 
 # Payload length of types with a fixed size: a header announcing anything else is a
 # false sync and is rejected immediately instead of waiting for len bytes.
-FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19, TYPE_TELEMETRY_V3: 42, TYPE_IMU: 27,
+FIXED_LENGTH = {TYPE_TELEMETRY_V2: 25, TYPE_ESC_STATUS: 19, TYPE_TELEMETRY_V3: 42, TYPE_IMU: 27, TYPE_IMU_ANGLE: 20,
                 TYPE_SET_GAINS: 16, TYPE_ARM: 1, TYPE_ZERO: 0}
 
 
@@ -228,6 +231,25 @@ class Imu:
         if self.temperature == IMU_TEMPERATURE_INVALID:
             return None
         return 23.0 + self.temperature / 512
+
+
+@dataclass
+class ImuAngle:
+    """Pendulum angle estimated on the F4 from one IMU sample (firmware ImuTheta, imu_theta.md)."""
+    t_us: int          # same stamp as the IMU frame it was computed from
+    theta: float       # rad, fused, 0 upright, wrapped to +-pi
+    theta_dot: float   # rad/s, gyro about the pivot axis
+    theta_acc: float   # rad, motion-compensated accelerometer angle
+    bias: float        # rad/s, remaining gyro bias estimated by the filter
+
+    FORMAT = struct.Struct("<Iffff")  # 20 bytes
+
+    @classmethod
+    def decode(cls, payload: bytes) -> "ImuAngle":
+        return cls(*cls.FORMAT.unpack(payload))
+
+    def encode(self) -> bytes:
+        return self.FORMAT.pack(self.t_us, self.theta, self.theta_dot, self.theta_acc, self.bias)
 
 
 ESC_STATES = {0: "BOOT", 1: "WAIT_HOST", 2: "ALIGN", 3: "IDLE", 4: "RUN", 5: "FAULT"}

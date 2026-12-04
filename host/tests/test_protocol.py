@@ -175,3 +175,12 @@ def test_time_unwrapper_out_of_order_wrap_and_restart():
     assert restarted and abs(t - 0.020) < 1e-12
     t, _ = clock.update(3_010_000)
     assert abs(t - 0.030) < 1e-12
+
+
+def test_imu_angle_roundtrip():
+    from pendulum_telemetry.protocol import TYPE_IMU_ANGLE, ImuAngle
+    a = ImuAngle(t_us=99, theta=0.25, theta_dot=-1.5, theta_acc=0.125, bias=0.0625)
+    payload = a.encode()
+    assert len(payload) == 20
+    frames = FrameParser().feed(encode_frame(TYPE_IMU_ANGLE, 7, payload))
+    assert frames[0].type == TYPE_IMU_ANGLE and ImuAngle.decode(frames[0].payload) == a

@@ -23,6 +23,7 @@ enum class Type : uint8_t
     ESC_STATUS = 0x04,
     TELEMETRY_V3 = 0x05,
     IMU = 0x06,
+    IMU_ANGLE = 0x07,
 
     // PC -> F4
     SET_GAINS = 0x20,
@@ -62,6 +63,17 @@ struct __attribute__((packed)) Imu
     uint16_t read_errors;   // failed I2C reads since power-up (saturates)
 };
 static_assert(sizeof(Imu) == 27, "Imu must match the host protocol in spec.md");
+
+// Pendulum angle estimated on the F4 from the IMU (ImuTheta), one per IMU sample
+struct __attribute__((packed)) ImuAngle
+{
+    uint32_t t_us;          // same stamp as the IMU frame it was computed from
+    float theta;            // rad, fused (complementary filter), 0 upright, wrapped to +-pi
+    float theta_dot;        // rad/s, gyro about the pivot axis, bias-corrected by the calibration
+    float theta_acc;        // rad, motion-compensated accelerometer angle (filter input)
+    float bias;             // rad/s, remaining gyro bias estimated by the filter
+};
+static_assert(sizeof(ImuAngle) == 20, "ImuAngle must match the host protocol in spec.md");
 
 enum class Mode : uint8_t
 {

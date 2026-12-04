@@ -3,8 +3,11 @@
     pendulum-telemetry-gui COM11
     pendulum-telemetry-gui COM11 --window-ms 50 --history 10
 
-Four plots on a shared time axis; a dropdown above each one selects what it shows:
-pendulum angle (from upright once zeroed, raw before) and speed, flywheel angle and
+Four plots on a shared time axis; a dropdown above each one selects what it shows.
+By default: the pendulum angle from the encoder against the one the F4 estimates from
+the IMU (ImuTheta, imu_theta.md), their difference, the speeds from encoder and gyro,
+and the voltage setpoint. Further: pendulum angle (from upright once zeroed, raw
+before) and speed, the IMU's accelerometer angle and gyro bias estimate, flywheel angle and
 speed, torque and voltage setpoint of the controller, and the BMX160 IMU in SI units:
 specific force f [m/s^2] and angular rate omega [rad/s] per axis or as x/y/z groups,
 |f| and the sensor temperature. The flywheel speed is drawn twice: the firmware's
@@ -30,8 +33,9 @@ import pyqtgraph as pg
 import serial
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from .protocol import (TYPE_ESC_STATUS, TYPE_IMU, TYPE_LOG, EscStatus, FrameParser, Imu, SeqTracker, TelemetryV3,
-                       TimeUnwrapper, VelocityEstimator, arm_frame, decode_telemetry, set_gains_frame, zero_frame)
+from .protocol import (HOST_BAUD, TYPE_ESC_STATUS, TYPE_IMU, TYPE_IMU_ANGLE, TYPE_LOG, EscStatus, FrameParser, Imu,
+                       ImuAngle, SeqTracker, TelemetryV3, TimeUnwrapper, VelocityEstimator, arm_frame, decode_telemetry,
+                       set_gains_frame, zero_frame)
 
 POLL_MS = 20            # serial poll and redraw interval
 RECONNECT_MS = 1000     # retry interval after the serial port was lost
@@ -46,9 +50,12 @@ SERIES = {
     "acc_x": "m/s²", "acc_y": "m/s²", "acc_z": "m/s²", "acc_norm": "m/s²",
     "gyr_x": "rad/s", "gyr_y": "rad/s", "gyr_z": "rad/s",
     "imu_temp": "°C",
+    "imu_theta": "deg", "imu_theta_acc": "deg", "imu_rate": "deg/s", "imu_bias": "deg/s",
+    "theta_err": "deg",  # derived at redraw: IMU angle minus the encoder angle at the IMU's stamps
 }
 
 XYZ = ((230, 80, 80), (80, 200, 80), (90, 140, 255))  # x red, y green, z blue
+IMU_COLOUR = (255, 160, 60)
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,12 @@ class View:
 
 
 VIEWS = [
+    View("θ: encoder vs IMU", (("pend", "w", "encoder"), ("imu_theta", IMU_COLOUR, "IMU (F4, fused)"))),
+    View("θ: IMU − encoder", (("theta_err", IMU_COLOUR, None),)),
+    View("θ̇: encoder vs IMU gyro", (("pend_rate", "w", "encoder (20 ms)"), ("imu_rate", IMU_COLOUR, "IMU gyro"))),
+    View("θ: encoder vs IMU fused vs accelerometer", (("pend", "w", "encoder"), ("imu_theta_acc", (150, 150, 150), "IMU accelerometer (compensated)"),
+                                                     ("imu_theta", IMU_COLOUR, "IMU fused"))),
+    View("IMU gyro bias estimate", (("imu_bias", IMU_COLOUR, None),)),
     View("Pendulum angle", (("pend", "c", None),)),
     View("Pendulum speed θ̇", (("pend_rate", "c", None),)),
     View("Flywheel angle", (("fly", "y", None),)),
@@ -76,7 +89,7 @@ VIEWS = [
     View("IMU ω_z", (("gyr_z", XYZ[2], None),)),
     View("IMU temperature", (("imu_temp", (255, 160, 60), None),)),
 ]
-DEFAULT_VIEWS = ("Pendulum angle", "Flywheel speed", "IMU specific force f x/y/z", "IMU angular rate ω x/y/z")
+DEFAULT_VIEWS = ("θ: encoder vs IMU", "θ: IMU − encoder", "θ̇: encoder vs IMU gyro", "Voltage setpoint u_q")
 N_PLOTS = len(DEFAULT_VIEWS)
 
 
@@ -102,6 +115,8 @@ class PlotPanel:
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.getAxis("left").setWidth(70)  # equal axis widths keep the linked time axes aligned
+        for side in ("left", "bottom"):
+            self.plot.getAxis(side).enableAutoSIPrefix(False)  # values in the series' own unit, no m/k scaling
         self.legend = self.plot.addLegend(offset=(10, 10))
         self.view = None
         self.curves = []  # (series key, PlotDataItem)
@@ -253,6 +268,8 @@ class TelemetryWindow(QtWidgets.QMainWindow):
                 self._add_sample(s)
             elif f.type == TYPE_IMU:
                 self._add_imu(Imu.decode(f.payload))
+            elif f.type == TYPE_IMU_ANGLE:
+                self._add_imu_angle(ImuAngle.decode(f.payload))
             elif f.type == TYPE_ESC_STATUS:
                 self.esc_summary = EscStatus.decode(f.payload).summary()
             elif f.type == TYPE_LOG:
@@ -333,18 +350,38 @@ class TelemetryWindow(QtWidgets.QMainWindow):
         self.imu_summary = (f"IMU ±{m.acc_fs_g} g ±{m.gyr_fs_dps} °/s  "
                             f"{'-' if temp is None else f'{temp:.1f} °C'}  read errors {m.read_errors}")
 
+    def _add_imu_angle(self, a: ImuAngle):
+        t = self._time(a.t_us)
+        for key, value in (("imu_theta", a.theta), ("imu_theta_acc", a.theta_acc), ("imu_rate", a.theta_dot),
+                           ("imu_bias", a.bias)):
+            self.series[key].append(t, math.degrees(value))
+
+    def _theta_error(self):
+        """IMU angle minus the encoder angle, interpolated at the IMU's stamps (NaN until zeroed)."""
+        imu, enc = self.series["imu_theta"], self.series["pend"]
+        t = np.asarray(imu.t)
+        if len(enc.t) < 2 or not self.zeroed:
+            return t, np.full(len(t), np.nan)
+        te = np.asarray(enc.t)
+        ve = np.degrees(np.unwrap(np.radians(np.asarray(enc.v))))  # no jumps at +-180 deg for the interpolation
+        err = np.asarray(imu.v) - np.interp(t, te, ve, left=np.nan, right=np.nan)
+        return t, (err + 180.0) % 360.0 - 180.0
+
     def _redraw(self):
         t_now = self.clock.t_s
         for panel in self.panels:
             for key, item in panel.curves:
-                s = self.series[key]
-                if not s.t:
+                if key == "theta_err":
+                    t, v = self._theta_error()
+                else:
+                    t, v = np.asarray(self.series[key].t), np.asarray(self.series[key].v)
+                if not len(t):
                     item.setData([], [])
                     continue
-                t = np.asarray(s.t) - t_now  # newest sample at 0, history to the left
+                t = t - t_now  # newest sample at 0, history to the left
                 keep = t >= -self.history_s
-                item.setData(t[keep], np.asarray(s.v)[keep], connect="finite")
-            if panel.view.curves[0][0] == "pend" and self.zeroed is not None:
+                item.setData(t[keep], v[keep], connect="finite")
+            if panel.view.title == "Pendulum angle" and self.zeroed is not None:
                 panel.plot.setTitle("Pendulum angle from upright" if self.zeroed
                                     else "Pendulum angle (raw, not zeroed)")
         self.panels[0].plot.setXRange(-self.history_s, 0, padding=0)
@@ -366,7 +403,7 @@ def main():
     ap = argparse.ArgumentParser(prog="pendulum-telemetry-gui", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("port", help="serial port, e.g. COM11")
-    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--baud", type=int, default=HOST_BAUD)
     ap.add_argument("--window-ms", type=float, default=50, help="flywheel speed window (default 50 ms)")
     ap.add_argument("--history", type=float, default=10, metavar="SECONDS", help="visible time span (default 10 s)")
     args = ap.parse_args()

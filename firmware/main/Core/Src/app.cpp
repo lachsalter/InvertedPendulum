@@ -9,13 +9,14 @@
  *   (PB6/PB7, index PB8), see spec.md.
  * - Control loop: 1 kHz on the SysTick, BalanceController (LQR state feedback, see
  *   balance_controller.hpp) -> voltage setpoint for the ESC.
- * - Host link: USART2 (PA2/PA3) = Nucleo ST-LINK virtual COM port, 115200 8N1.
+ * - Host link: USART2 (PA2/PA3) = Nucleo ST-LINK virtual COM port, 230400 8N1.
  *   Binary frames per spec.md "Host protocol": telemetry v3 at 100 Hz, ESC status
  *   at 50 Hz, log text; commands from the PC: gains, arm/disarm, zero.
  * - ESC link: USART1 (PA9 TX -> J3-4, PA10 RX <- J3-2), 1 Mbaud, one command per
  *   millisecond, see firmware/esc/spec.md.
  * - IMU: BMX160 (DFRobot SEN0373) on I2C3 (PA8 SCL, PC9 SDA), 400 kHz, interrupt-driven;
- *   accel and gyro read at 100 Hz and sent raw to the host (IMU frame). Not used by
+ *   accel and gyro sampled at 400 Hz, read at 100 Hz and sent raw to the host (IMU frame). ImuTheta
+ *   estimates the pendulum angle from each sample (IMU angle frame, see imu_theta.md); not used by
  *   the controller yet.
  * - Timestamps: TIM5 as free-running microsecond counter.
  *
@@ -39,6 +40,7 @@
 #include "esc_protocol.hpp"
 #include "host_protocol.hpp"
 #include "i2c.hpp"
+#include "imu_theta.hpp"
 #include "packet.hpp"
 #include "timebase.hpp"
 
@@ -52,7 +54,8 @@ constexpr uint32_t PENDULUM_PPR        = 2048u;  // AMT103 DIP switch 0000 (fact
 constexpr uint32_t FLYWHEEL_PPR        = 2048u;   // AMT103 DIP switch 0000 (factory default)
 constexpr uint8_t  ENCODER_FILTER      = 8u;     // ICxF 1000: 6 samples at f_DTS/8 = ~530 ns at 90 MHz
 
-UARTCom host_uart({USART2, USART2_IRQn, 115200u, {GPIOA, 2, 7}, {GPIOA, 3, 7}});
+// 230400 Bd: telemetry, ESC status, IMU and IMU angle frames need 12.7 kB/s, 55 % of the link
+UARTCom host_uart({USART2, USART2_IRQn, 230400u, {GPIOA, 2, 7}, {GPIOA, 3, 7}});
 packet::PacketWriter frames(host_uart);
 packet::PacketParser host_commands(&host::command_length);
 
@@ -88,12 +91,35 @@ BalanceController controller(CONTROLLER_CONFIG);
 // the lines defined while it is unplugged.
 I2CBus imu_bus({I2C3, I2C3_EV_IRQn, I2C3_ER_IRQn, {GPIOA, 8, 4}, {GPIOC, 9, 4},
                 400000u, 2000u, true});
+// Ranges: a fall from upright reaches ~1080 deg/s and, at the bottom, |f| ~ 5.9 g with the
+// sensor 135 mm from the pivot (imu_theta.md). ODR 400 Hz with OSR4 keeps the bandwidth of 100 Hz/normal
+// (-3 dB at ~40 Hz accel, ~34 Hz gyro) and filters ahead of the 100 Hz reads, but a sample
+// is only 0..2.5 ms old when read instead of 0..10 ms.
 Bmx160 imu({&imu_bus, 0x68,
-            bmx160::AccRange::G4, bmx160::Odr::HZ100, bmx160::Filter::NORMAL,
-            bmx160::GyrRange::DPS1000, bmx160::Odr::HZ100, bmx160::Filter::NORMAL,
+            bmx160::AccRange::G8, bmx160::Odr::HZ400, bmx160::Filter::OSR4,
+            bmx160::GyrRange::DPS2000, bmx160::Odr::HZ400, bmx160::Filter::OSR4,
             10000u,      // read every 10 ms (100 Hz)
             1000000u,    // retry a failed initialization after 1 s
             10u});       // 10 failed reads in a row -> initialize again
+
+// From calib.json (host/scripts/imu_theta.py --cpp): fitted against the encoder,
+// lever arm 135.2 mm, IMU lag 11.0 ms, accel residual 0.241 m/s^2
+constexpr ImuThetaConfig IMU_THETA_CONFIG{
+    {0.012857f, 0.181919f, 0.980359f},  // n
+    0.005116f,  // b_g, rad/s
+    {0.999917f, -0.002352f, -0.012677f},  // u
+    {0.000000f, 0.983215f, -0.182449f},  // v
+    1.569354f,  // delta, rad
+    0.988782f,  // k
+    0.135183f,  // p_r, m
+    -0.001839f,  // p_t, m
+    0.057839f,  // b_u, m/s^2
+    0.090090f,  // b_v, m/s^2
+    0.5f,  // tau, s
+    15.0f,  // theta_ddot low-pass, Hz
+    100000u,  // max gap, us: longer restarts the filter
+};
+ImuTheta imu_theta(IMU_THETA_CONFIG);
 
 
 void heartbeat_init()
@@ -229,6 +255,30 @@ void send_imu(const Bmx160Sample& s)
 }
 
 
+// Pendulum angle from the IMU sample, sent right after its IMU frame
+void update_imu_theta(const Bmx160Sample& s)
+{
+    float f[3];
+    float w[3];
+    bool saturated = false;
+    for (int i = 0; i < 3; i++)
+    {
+        f[i] = imu.acc_ms2(s.acc[i]);
+        w[i] = imu.gyr_rad_s(s.gyr[i]);
+        saturated = saturated || s.acc[i] <= -32767 || s.acc[i] >= 32767 || s.gyr[i] <= -32767 || s.gyr[i] >= 32767;
+    }
+    imu_theta.update(s.t_us, f, w, saturated);
+
+    host::ImuAngle a{};
+    a.t_us = s.t_us;
+    a.theta = imu_theta.theta();
+    a.theta_dot = imu_theta.theta_dot();
+    a.theta_acc = imu_theta.theta_acc();
+    a.bias = imu_theta.bias();
+    frames.send(host::Type::IMU_ANGLE, a);
+}
+
+
 void send_esc_status(uint32_t now_ms)
 {
     const esc::Status& st = esc_link.status();
@@ -273,7 +323,7 @@ extern "C" void run_app(void)
     flywheel.initialize();
     imu_bus.initialize();  // after timebase: the bus recovery times its SCL pulses with it
 
-    log("InvertedPendulum firmware: NUCLEO-F446RE, 1 kHz LQR, telemetry v3 at 100 Hz, ESC link, BMX160 at 100 Hz");
+    log("InvertedPendulum firmware: NUCLEO-F446RE, 1 kHz LQR, telemetry v3 at 100 Hz, ESC link, BMX160 + IMU angle at 100 Hz");
     log_gains("default gains");
 
     uint32_t last_ms = HAL_GetTick();
@@ -320,6 +370,7 @@ extern "C" void run_app(void)
         if (imu.take_sample(imu_sample))
         {
             send_imu(imu_sample);
+            update_imu_theta(imu_sample);
         }
         if (const char* event = imu.take_event())
         {
