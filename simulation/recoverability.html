@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pendulum recoverability map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering tool for sizing a reaction-wheel pendulum
+   IDEA a datasheet page: one phase-plane chart in exact panels under a cobalt title strip
+   PICTURE the (θ0, θ̇0) map of starts the controller recovers, shaded by settle time, with a clicked trajectory and a live pendulum
+   COLOUR white ground, cobalt #1240e0 strip and fast cells, pale #eef2ff zones, magenta for the selected run; night #0a0d18
+   TYPE Space Grotesk 600 for titles and figures + Inter for text
+   LAYOUT laptop: controls | map | trajectory; 720px: map full width, controls beside trajectory; phone: title, map, controls, trajectory */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mute:light-dark(#4b5169,#9aa3bf);--zone:light-dark(#eef2ff,#11172d);--line:light-dark(#cdd5ee,#29324f);--strip:light-dark(#1240e0,#0f2a9e);--acc:light-dark(#e0115f,#ff4d8d);--rfast:light-dark(#1240e0,#86a0ff);--rslow:light-dark(#c9d5ff,#1f2d66);--stall:light-dark(#d3d6e0,#343a4d)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+h1,h2,.fv{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em}
+.strip{background:var(--strip);color:#fff;display:grid;gap:18px 40px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){.strip{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:end}}
+.strip h1{font-size:clamp(28px,3.6vw,44px);line-height:1.05;margin:0 0 10px;font-weight:600;text-wrap:balance}
+.strip p{margin:0;color:#dfe6ff;max-width:62ch;font-size:15px}
+.kf{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:14px 20px;transition:opacity .2s}
+.kf.stale{opacity:.55}
+.kf div{border-top:1px solid #ffffff55;padding-top:8px}
+.fv{display:block;font-size:clamp(20px,2vw,24px);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kf span{font-size:13px;color:#dfe6ff}
+.app{display:grid;gap:20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"map" "ctl" "traj";padding-top:20px}
+@media(min-width:700px){.app{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"map map" "ctl traj"}}
+@media(min-width:1200px){.app{grid-template-columns:270px minmax(0,1fr) 330px;grid-template-areas:"ctl map traj"}}
+.panel{border:1px solid var(--line);border-radius:6px;padding:16px}
+.zone{background:var(--zone)}
+h2{font-size:20px;margin:0;font-weight:600}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px}
+.hd h2{margin-right:auto}
+#prog{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.fig{position:relative;min-height:340px}
+.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+#mfig{flex:1 1 auto;min-height:clamp(360px,62vh,640px);cursor:crosshair;touch-action:manipulation}
+#tfig{height:400px;min-height:0}
+svg text{font:13px Inter,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.gl{stroke:var(--line);stroke-width:1}
+.read{font-size:14px;color:var(--mute);margin:8px 0 0;min-height:2.6em;font-variant-numeric:tabular-nums}
+.read b{color:var(--ink);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sw{display:inline-block;width:16px;height:12px;border-radius:2px}
+.grad{width:90px;height:12px;border-radius:2px;background:linear-gradient(90deg,var(--rfast),var(--rslow))}
+.dash{display:inline-block;width:18px;border-top:2px dashed var(--mute)}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:500;margin-top:8px}
+.ctl output{color:var(--mute);font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+fieldset{border:0;border-top:1px solid var(--line);margin:14px 0 0;padding:4px 0 0}
+legend{font:600 15px "Space Grotesk",Inter,sans-serif;padding:8px 0 0}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--line);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--rfast);border:2px solid var(--bg);margin-top:-8px}
+input[type=range]::-moz-range-track{height:4px;background:var(--line);border-radius:2px}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--rfast);border:2px solid var(--bg)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+select,input[type=number]{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:0 8px;width:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.k3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
+.k3 label{display:block;margin:0;font-size:13px;color:var(--mute)}
+.chk{justify-content:flex-start!important;align-items:center;gap:10px!important;min-height:36px}
+.chk input{width:20px;height:20px;accent-color:var(--rfast)}
+.btn{min-height:40px;padding:0 14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;font:500 14px Inter,sans-serif;cursor:pointer}
+.btn:hover{border-color:var(--rfast)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.pri{background:var(--rfast);color:var(--bg);border-color:var(--rfast)}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.tgrid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.pin2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.pin2 label{display:block;font-size:13px;color:var(--mute)}
+#pend{width:100%;height:200px;display:block;background:var(--zone);border-radius:6px}
+#tsum{font-size:14px;margin:0;min-height:3em}
+.play{display:flex;gap:8px;align-items:center}
+.play input{flex:1}
+#clock{font-variant-numeric:tabular-nums;font-size:14px;color:var(--mute);white-space:nowrap;width:4.2em;text-align:right}
+.notes{display:grid;gap:8px 40px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);margin-top:24px}
+@media(min-width:900px){.notes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.notes h3{font:600 17px "Space Grotesk",Inter,sans-serif;margin:0 0 6px}
+.notes p,.notes li{font-size:15px;margin:0 0 8px;max-width:62ch}
+.notes ul{padding-left:18px;margin:0}
+code{font-size:14px;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+.mp{display:flex;flex-direction:column}
+.pre{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+#range{width:auto;min-height:40px}
+</style>
+</head>
+<body>
+<header class="strip band">
+  <div>
+    <h1 id="ttl">Computing the region of recoverability</h1>
+    <p id="sub">Each cell of the map is a 3 s simulation of the nonlinear pendulum, wheel and voltage-limited motor.</p>
+  </div>
+  <div class="kf" id="kf">
+    <div><b class="fv" id="f1">–</b><span>Fastest fall caught at upright</span></div>
+    <div><b class="fv" id="f2">–</b><span>Static torque limit (§1)</span></div>
+    <div><b class="fv" id="f3">–</b><span>Share of map recovered</span></div>
+    <div><b class="fv" id="f4">–</b><span>Gains K (V/rad, V·s/rad, V·s/rad)</span></div>
+  </div>
+</header>
+
+<main class="app band">
+  <section class="panel mp" style="grid-area:map">
+    <div class="hd">
+      <h2>Starts the controller recovers</h2>
+      <span id="prog"></span>
+      <select id="range" aria-label="Span of initial angular velocity"><option value="4">θ̇₀ ±4 rad/s</option><option value="8">θ̇₀ ±8 rad/s</option><option value="12">θ̇₀ ±12 rad/s</option><option value="16">θ̇₀ ±16 rad/s</option></select>
+      <button class="btn" id="pin" type="button">Pin outline</button>
+      <button class="btn" id="unpin" type="button" disabled>Clear pin</button>
+    </div>
+    <div class="fig" id="mfig"><canvas id="cv"></canvas><svg id="msv" aria-label="Recoverability map: initial angle against initial angular velocity"></svg></div>
+    <p class="read" id="hover">Hover over the map to read a cell; click to simulate that start.</p>
+    <div class="legend">
+      <span><span class="grad"></span>settles in 0.15 s → 3 s</span>
+      <span><span class="sw" style="background:var(--stall)"></span>not settled within 3 s</span>
+      <span><span class="sw" style="border:1px solid var(--line)"></span>falls past 90°</span>
+      <span><span class="dash"></span>static torque limit</span>
+      <span id="lgpin" hidden><span class="dash" style="border-color:var(--acc);border-top-style:solid"></span>pinned outline</span>
+    </div>
+  </section>
+
+  <section class="panel zone ctl" style="grid-area:ctl">
+    <h2>Parameters</h2>
+    <div class="pre" id="presets">
+      <button class="btn" type="button" data-p="0">Measured hardware</button>
+      <button class="btn" type="button" data-p="1">Wheel at +30 rad/s</button>
+      <button class="btn" type="button" data-p="2">I<sub>w</sub> ×4</button>
+      <button class="btn" type="button" data-p="3">12 V supply</button>
+    </div>
+    <fieldset>
+      <legend>Plant</legend>
+      <label for="w0"><span>Initial wheel speed ω<sub>w0</sub></span><output id="o-w0"></output></label>
+      <input type="range" id="w0" min="-45" max="45" step="1">
+      <label for="iw"><span>Wheel inertia I<sub>w</sub></span><output id="o-iw"></output></label>
+      <input type="range" id="iw" min="-2" max="2" step="0.05">
+      <label for="U"><span>Voltage limit U<sub>max</sub></span><output id="o-U"></output></label>
+      <input type="range" id="U" min="3" max="14" step="0.1">
+      <label for="mgl"><span>Peak gravity moment mgl (at 90°)</span><output id="o-mgl"></output></label>
+      <input type="range" id="mgl" min="0.05" max="0.4" step="0.001">
+      <label for="ip"><span>Pendulum inertia I<sub>p</sub></span><output id="o-ip"></output></label>
+      <input type="range" id="ip" min="0.5" max="6" step="0.01">
+      <label class="chk" for="fr"><input type="checkbox" id="fr">Coulomb friction, 0.12 V</label>
+      <p class="note">I<sub>w</sub> changes spin inertia only. Adding wheel mass also raises I<sub>p</sub> and mgl (§4), so move those too.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Controller, 1 kHz</legend>
+      <label for="mode">Strategy</label>
+      <select id="mode"><option value="lqr">Saturated LQR</option><option value="brake">Full brake until θ̇ reverses, then LQR</option></select>
+      <label for="wm"><span>LQR wheel-speed tolerance</span><output id="o-wm"></output></label>
+      <input type="range" id="wm" min="5" max="100" step="1">
+      <label for="rho"><span>LQR voltage weight ρ</span><output id="o-rho"></output></label>
+      <input type="range" id="rho" min="-1.5" max="1.5" step="0.05">
+      <div class="k3">
+        <label for="k1">k<sub>θ</sub><input type="number" id="k1" step="any"></label>
+        <label for="k2">k<sub>θ̇</sub><input type="number" id="k2" step="any"></label>
+        <label for="k3">k<sub>ω</sub><input type="number" id="k3" step="any"></label>
+      </div>
+      <label class="chk" for="lock"><input type="checkbox" id="lock">Keep these gains (no LQR redesign)</label>
+      <p class="note">U = k<sub>θ</sub>θ + k<sub>θ̇</sub>θ̇ + k<sub>ω</sub>ω<sub>w</sub> in rad, rad/s and V, clipped to ±U<sub>max</sub>; positive U pushes a pendulum at positive θ back. This is the firmware's u = k·x form, so its gains can be typed in if the units match. Typing a gain locks it.</p>
+    </fieldset>
+  </section>
+
+  <section class="panel" style="grid-area:traj">
+    <h2>Selected start</h2>
+    <div class="tgrid" style="margin-top:10px">
+      <div class="pin2">
+        <label for="th0">θ<sub>0</sub> (deg)<input type="number" id="th0" min="-90" max="90" step="0.5"></label>
+        <label for="om0">θ̇<sub>0</sub> (rad/s)<input type="number" id="om0" min="-16" max="16" step="0.05"></label>
+      </div>
+      <svg id="pend" viewBox="-1.45 -1.42 2.9 1.8" preserveAspectRatio="xMidYMid meet" aria-label="Pendulum animation">
+        <path d="M-1 0A1 1 0 0 1 1 0" fill="none" stroke="var(--line)" stroke-width=".02" stroke-dasharray=".05 .04"/>
+        <path d="M-.32 .36L-.12 0H.12L.32 .36Z" fill="var(--mute)" opacity=".55"/>
+        <line x1="-1.45" x2="1.45" y1=".36" y2=".36" stroke="var(--mute)" stroke-width=".02"/>
+        <g id="pg"><rect x="-.035" y="-1" width=".07" height="1" rx=".03" fill="var(--ink)"/>
+          <g transform="translate(0,-1)"><g id="wg">
+            <circle r=".29" fill="var(--bg)" stroke="var(--rfast)" stroke-width=".07"/>
+            <path d="M0 0L0 -.27M0 0L.234 .135M0 0L-.234 .135" stroke="var(--rfast)" stroke-width=".05" stroke-linecap="round"/>
+            <circle r=".05" fill="var(--acc)"/></g></g>
+          <circle r=".05" fill="var(--ink)"/></g>
+      </svg>
+      <div class="play">
+        <button class="btn pri" id="replay" type="button">Replay</button>
+        <select id="spd" style="width:auto"><option value="0.25">¼×</option><option value="1">1×</option></select>
+        <input type="range" id="scrub" min="0" max="4" step="0.005" aria-label="Time">
+        <span id="clock">0.00 s</span>
+      </div>
+      <p id="tsum"></p>
+      <div class="fig" id="tfig"><svg id="tsv" aria-label="Time traces of angle, wheel speed, voltage and torque"></svg></div>
+      <p class="note" id="tqn" style="margin:0"></p>
+    </div>
+  </section>
+</main>
+
+<section class="band notes">
+  <div><h3>What each cell runs</h3>
+    <p>θ̈ = (mgl sin θ − τ)/I<sub>p</sub>, ω̇<sub>w</sub> = τ/I<sub>w</sub> − θ̈, with τ = (k<sub>t</sub>/R)(U − k<sub>e</sub>ω<sub>w</sub> − 0.12 tanh(ω<sub>w</sub>/0.3)), k<sub>t</sub>/R = 0.033 N·m/V and k<sub>e</sub> = 0.138 V·s/rad as measured in <code>control.md</code>. RK4 at 1 ms, voltage held between controller updates.</p></div>
+  <div><h3>When a start counts as recovered</h3>
+    <p>The pendulum must enter |θ| &lt; 1.5° with |θ̇| &lt; 0.3 rad/s and stay there for 0.3 s within the first 3 s. Passing |θ| = 90° counts as a fall. Shading shows the time it entered that band.</p>
+    <p>The static limit is arcsin(τ<sub>avail</sub>/mgl) at the starting wheel speed, with friction taken against the braking direction as in <code>motor.md</code>: the dashed lines show how far the dynamic region falls short of it.</p></div>
+  <div><h3>What it leaves out</h3>
+    <ul><li>Cogging, breakaway friction and driver current limits.</li><li>Sensor noise, estimation lag and loop delay beyond one sample.</li><li>LQR is designed on the linear model without friction; the region depends on the controller, not just the hardware.</li></ul></div>
+</section>
+
+<i id="c-rfast" style="color:var(--rfast)" hidden></i><i id="c-rslow" style="color:var(--rslow)" hidden></i><i id="c-stall" style="color:var(--stall)" hidden></i>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const IW0=3.18e-4,C=0.033,KE=0.138,FR=0.12,DT=0.001,TG=3,TR=4,NT=91,NW=61,BT=1.5*Math.PI/180,BW=0.3,HOLD=0.3,D2R=Math.PI/180;
+const DEF={w0:0,iw:0,U:6.7,mgl:0.221,ip:2.17,fr:true,mode:'lqr',wm:30,rho:0,range:8,lock:false,K:[0,0,0],th0:15,om0:0.5};
+const PRE=[{w0:0,iw:0,U:6.7,mgl:0.221,ip:2.17,fr:true,mode:'lqr',wm:30,rho:0},{w0:30},{iw:2},{U:12}];
+const SL=['w0','iw','U','mgl','ip','wm','rho'];
+const neg=(v,d)=>(v<0?'−':'')+Math.abs(v).toFixed(d);
+let S=load(),ST={p:0,m:0},geo=null,TRJ=null,pin=null,done=false,gen=0,timer=0,COL={};
+const res=new Int8Array(NT*NW).fill(-1),tset=new Float32Array(NT*NW);
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function load(){try{const v=JSON.parse(localStorage.getItem('rwp-recover')||'null');if(v&&typeof v==='object')return {...DEF,...v}}catch(e){}return {...DEF,K:[0,0,0]}}
+function save(){try{localStorage.setItem('rwp-recover',JSON.stringify(S))}catch(e){}}
+function plant(){return {mgl:S.mgl,Ip:S.ip*1e-3,Iw:IW0*2**S.iw,U:S.U,fr:S.fr?FR:0,w0:S.w0,mode:S.mode,K:S.K.slice()}}
+
+const mm=(X,Y)=>X.map(r=>Y[0].map((_,j)=>r.reduce((s,v,k)=>s+v*Y[k][j],0)));
+const madd=(X,Y,a)=>X.map((r,i)=>r.map((v,j)=>v+a*Y[i][j]));
+const tp=X=>X[0].map((_,j)=>X.map(r=>r[j]));
+function lqr(P){
+  const a=P.mgl/P.Ip,b=C*KE,I=[[1,0,0],[0,1,0],[0,0,1]];
+  const A=[[0,1,0],[a,0,b/P.Ip],[-a,0,-b/P.Iw-b/P.Ip]],B=[[0],[-C/P.Ip],[C/P.Iw+C/P.Ip]];
+  let Ad=I,Sd=madd(I,I,DT-1),Ak=I,f=1;
+  for(let k=1;k<10;k++){Ak=mm(Ak,A);f*=k;Ad=madd(Ad,Ak,DT**k/f);Sd=madd(Sd,Ak,DT**(k+1)/(f*(k+1)))}
+  const Bd=mm(Sd,B),At=tp(Ad),Bt=tp(Bd),th=5*D2R,R=10**S.rho/(P.U*P.U);
+  const Q=[[1/th**2,0,0],[0,1,0],[0,0,1/S.wm**2]];
+  let X=Q,K=[[0,0,0]];
+  for(let it=0;it<60000;it++){
+    const XA=mm(X,Ad),XB=mm(X,Bd),s=R+mm(Bt,XB)[0][0];
+    K=mm(Bt,XA).map(r=>r.map(v=>v/s));
+    const Xn=madd(madd(Q,mm(At,XA),1),mm(mm(At,XB),K),-1);
+    let d=0,m=0;for(let i=0;i<3;i++)for(let j=0;j<3;j++){d=Math.max(d,Math.abs(Xn[i][j]-X[i][j]));m=Math.max(m,Math.abs(Xn[i][j]))}
+    X=Xn;if(d<1e-10*m)break;
+  }
+  return K[0].map(v=>-v);
+}
+
+const Dv=new Float64Array(4);
+function der(a0,a1,a2,U,P){const tau=C*(U-KE*a2-P.fr*Math.tanh(a2/0.3)),ap=(P.mgl*Math.sin(a0)-tau)/P.Ip;Dv[0]=a1;Dv[1]=ap;Dv[2]=tau/P.Iw-ap;Dv[3]=a2}
+function sim(th,om,P,rec){
+  const K=P.K,U0=P.U,T=rec?TR:TG,n=Math.round(T/DT),h=DT/2,tr=rec?[]:null;
+  let x0=th,x1=om,x2=P.w0,x3=0,sw=P.mode!=='brake',tin=-1,out=null;
+  for(let k=0;k<=n;k++){
+    const t=k*DT;let U=0;
+    if(!sw){if(x0*x1>0)U=x1>0?U0:-U0;else sw=true}
+    if(sw){U=K[0]*x0+K[1]*x1+K[2]*x2;if(U>U0)U=U0;else if(U<-U0)U=-U0}
+    if(rec&&k%5===0)tr.push([t,x0,x1,x2,x3,U]);
+    if(Math.abs(x0)>Math.PI/2){if(!out)out={r:0,t};break}
+    if(Math.abs(x0)<BT&&Math.abs(x1)<BW){if(tin<0)tin=t;if(!out&&t-tin>=HOLD){out={r:1,t:tin};if(!rec)return out}}else tin=-1;
+    der(x0,x1,x2,U,P);const a0=Dv[0],a1=Dv[1],a2=Dv[2],a3=Dv[3];
+    der(x0+h*a0,x1+h*a1,x2+h*a2,U,P);const b0=Dv[0],b1=Dv[1],b2=Dv[2],b3=Dv[3];
+    der(x0+h*b0,x1+h*b1,x2+h*b2,U,P);const c0=Dv[0],c1=Dv[1],c2=Dv[2],c3=Dv[3];
+    der(x0+DT*c0,x1+DT*c1,x2+DT*c2,U,P);
+    x0+=DT/6*(a0+2*b0+2*c0+Dv[0]);x1+=DT/6*(a1+2*b1+2*c1+Dv[1]);x2+=DT/6*(a2+2*b2+2*c2+Dv[2]);x3+=DT/6*(a3+2*b3+2*c3+Dv[3]);
+  }
+  if(!out)out={r:2,t:T};
+  if(rec){out.tr=tr;if(out.r===1&&out.t>TG)out.late=true}
+  return out;
+}
+
+const thv=i=>-90+2*i,omv=(j,r=S.range)=>r*(2*j/(NW-1)-1);
+const ORDER=[];{const seen=new Uint8Array(NT*NW);for(const s of [6,3,1])for(let j=0;j<NW;j+=s)for(let i=0;i<NT;i+=s){const id=j*NT+i;if(!seen[id]){seen[id]=1;ORDER.push(id)}}}
+const WK=[];
+try{const src=`const C=${C},KE=${KE},DT=${DT},TG=${TG},TR=${TR},BT=${BT},BW=${BW},HOLD=${HOLD};const Dv=new Float64Array(4);${der};${sim};onmessage=e=>{const d=e.data,r=new Int8Array(d.ids.length),t=new Float32Array(d.ids.length);for(let k=0;k<d.ids.length;k++){const o=sim(d.th[k],d.om[k],d.P,false);r[k]=o.r;t[k]=o.t}postMessage({g:d.g,ids:d.ids,r,t})}`;
+  const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'})),n=Math.max(2,Math.min(8,(navigator.hardwareConcurrency||4)-1));
+  for(let k=0;k<n;k++){const w=new Worker(url);w.busy=false;w.onmessage=e=>onChunk(w,e.data);w.onerror=()=>{WK.length=0;compute()};WK.push(w)}}catch(e){WK.length=0}
+let Q=[],QP=null,left=0,drawQ=false;
+function send(w){if(!Q.length){w.busy=false;return}const ids=Q.shift();w.busy=true;w.postMessage({g:gen,P:QP,ids,th:ids.map(id=>thv(id%NT)*D2R),om:ids.map(id=>omv(Math.floor(id/NT)))})}
+function onChunk(w,d){if(d.g===gen){d.ids.forEach((id,k)=>{res[id]=d.r[k];tset[id]=d.t[k]});left-=d.ids.length;if(!drawQ){drawQ=true;requestAnimationFrame(()=>{drawQ=false;progress()})}}send(w)}
+function progress(){drawCells();if(left<=0)finish();else $('prog').textContent='Computing '+Math.round(100*(1-left/ORDER.length))+'%'}
+function finish(){if(done)return;done=true;$('prog').textContent='';$('pin').disabled=false;$('kf').classList.remove('stale');figures();drawOverlay()}
+function compute(){
+  const g=++gen,P=plant();res.fill(-1);done=false;$('kf').classList.add('stale');$('pin').disabled=true;
+  if(WK.length){QP=P;left=ORDER.length;Q=[];for(let k=0;k<ORDER.length;k+=96)Q.push(ORDER.slice(k,k+96));WK.forEach(w=>{if(!w.busy)send(w)});return}
+  let k=0;const step=()=>{if(g!==gen)return;const t0=performance.now();
+    while(k<ORDER.length&&performance.now()-t0<14){const id=ORDER[k++],i=id%NT,o=sim(thv(i)*D2R,omv((id-i)/NT),P,false);res[id]=o.r;tset[id]=o.t}
+    left=ORDER.length-k;progress();if(k<ORDER.length)requestAnimationFrame(step)};
+  requestAnimationFrame(step);
+}
+
+function rgb(id){const m=getComputedStyle($(id)).color.match(/[\d.]+/g)||[0,0,0];return m.slice(0,3).map(Number)}
+function readColors(){const a=rgb('c-rfast'),b=rgb('c-rslow');COL.stall='rgb('+rgb('c-stall').join(',')+')';COL.lut=[];for(let k=0;k<64;k++){const u=k/63;COL.lut.push('rgb('+a.map((v,n)=>Math.round(v+(b[n]-v)*u)).join(',')+')')}}
+const shade=t=>COL.lut[Math.round(63*Math.min(1,Math.max(0,Math.log(t/0.15)/Math.log(20))))];
+
+function layout(){const f=$('mfig'),W=f.clientWidth,H=f.clientHeight,sm=W<520,cv=$('cv'),dpr=devicePixelRatio||1;geo={W,H,sm,l:sm?42:56,r:12,t:12,b:sm?36:42};geo.pw=W-geo.l-geo.r;geo.ph=H-geo.t-geo.b;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);cv.getContext('2d').setTransform(dpr,0,0,dpr,0,0)}
+const X=th=>geo.l+(th+90)/180*geo.pw,Y=(om,r=S.range)=>geo.t+(r-om)/(2*r)*geo.ph;
+function val(i,j){for(const s of [1,3,6]){const id=(j-j%s)*NT+(i-i%s);if(res[id]>=0)return id}return -1}
+function drawCells(){
+  if(!geo)return;const ctx=$('cv').getContext('2d'),cw=geo.pw/(NT-1),ch=geo.ph/(NW-1);
+  ctx.clearRect(0,0,geo.W,geo.H);ctx.save();ctx.beginPath();ctx.rect(geo.l,geo.t,geo.pw,geo.ph);ctx.clip();
+  for(let j=0;j<NW;j++)for(let i=0;i<NT;i++){const id=val(i,j);if(id<0||res[id]===0)continue;ctx.fillStyle=res[id]===2?COL.stall:shade(tset[id]);ctx.fillRect(Math.floor(X(thv(i))-cw/2),Math.floor(Y(omv(j))-ch/2),Math.ceil(cw)+1,Math.ceil(ch)+1)}
+  ctx.restore();
+}
+function pinPath(){
+  if(!pin)return'';const cw=geo.pw/(NT-1),ch=geo.ph/(NW-1)*S.range/pin.range,ok=(i,j)=>i>=0&&j>=0&&i<NT&&j<NW&&pin.m[j*NT+i]===1,f=v=>v.toFixed(1);let d='';
+  for(let j=0;j<NW;j++)for(let i=0;i<NT;i++){if(!ok(i,j))continue;const x0=X(thv(i))-cw/2,x1=x0+cw,y0=Y(omv(j,pin.range))-ch/2,y1=y0+ch;
+    if(!ok(i+1,j))d+=`M${f(x1)} ${f(y0)}V${f(y1)}`;if(!ok(i-1,j))d+=`M${f(x0)} ${f(y0)}V${f(y1)}`;if(!ok(i,j+1))d+=`M${f(x0)} ${f(y0)}H${f(x1)}`;if(!ok(i,j-1))d+=`M${f(x0)} ${f(y1)}H${f(x1)}`}
+  return `<path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2"/>`;
+}
+function drawOverlay(){
+  if(!geo)return;const {l,t,pw,ph,sm}=geo,R=S.range,b=t+ph;let s=`<defs><clipPath id="clp"><rect x="${l}" y="${t}" width="${pw}" height="${ph}"/></clipPath></defs>`;
+  (sm?[-90,-45,0,45,90]:[-90,-60,-30,0,30,60,90]).forEach(v=>{s+=`<line class="gl" x1="${X(v)}" x2="${X(v)}" y1="${t}" y2="${b}" opacity=".6"/><text x="${X(v)}" y="${b+17}" text-anchor="middle">${neg(v,0)}°</text>`});
+  const st=R/(sm?2:4);for(let v=-R;v<=R+1e-9;v+=st)s+=`<line class="gl" x1="${l}" x2="${l+pw}" y1="${Y(v)}" y2="${Y(v)}" opacity=".6"/><text x="${l-6}" y="${Y(v)+4}" text-anchor="end">${neg(v,0)}</text>`;
+  s+=`<text x="${l+pw}" y="${b+(sm?32:36)}" text-anchor="end">initial angle θ₀</text><text transform="translate(${sm?11:14},${t+ph/2}) rotate(-90)" text-anchor="middle">θ̇₀ (rad/s)</text>`;
+  [ST.p,-ST.m].forEach(v=>{if(Math.abs(v)<90)s+=`<line x1="${X(v)}" x2="${X(v)}" y1="${t}" y2="${b}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="5 4"/>`});
+  s+=`<g clip-path="url(#clp)">${pinPath()}`;
+  if(TRJ){const pts=TRJ.tr.map(p=>X(p[1]/D2R).toFixed(1)+','+Y(p[2]).toFixed(1)).join(' ');s+=`<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(S.th0)}" cy="${Y(S.om0)}" r="5" fill="var(--bg)" stroke="var(--acc)" stroke-width="2"/><circle id="mdot" r="5" fill="var(--acc)"/>`}
+  s+=`</g><rect x="${l}" y="${t}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>`;
+  $('msv').innerHTML=s;setFrame(curK);
+}
+
+function figures(){
+  const jc=(NW-1)/2,ic=(NT-1)/2,at=(i,j)=>res[j*NT+i]===1;
+  const P=plant(),mn=S.mode==='brake'?'Full brake then LQR':'Saturated LQR';
+  $('sub').textContent=`${mn}, |U| ≤ ${S.U.toFixed(1)} V, wheel starting at ${neg(S.w0,0)} rad/s, wheel inertia ${(P.Iw*1e3).toFixed(3)} g·m². Each cell is a 3 s simulation of the nonlinear model; click one to watch it.`;
+  if(!at(ic,jc)){$('ttl').textContent='This controller does not hold the pendulum upright';['f1','f3'].forEach(k=>$(k).textContent='–');return}
+  let ip=ic,im=ic,jp=jc,jm=jc;while(ip+1<NT&&at(ip+1,jc))ip++;while(im>0&&at(im-1,jc))im--;while(jp+1<NW&&at(ic,jp+1))jp++;while(jm>0&&at(ic,jm-1))jm--;
+  const a=thv(ip),b=-thv(im),cap=(v,e)=>(e?'≥ ':'')+v;
+  $('ttl').textContent=a===b?`From rest, the pendulum is caught up to ±${cap(a,ip===NT-1)}°`:`From rest, the pendulum is caught from −${cap(b,im===0)}° to +${cap(a,ip===NT-1)}°`;
+  $('f1').textContent=`${neg(omv(jm),1)} / +${omv(jp).toFixed(1)} rad/s`;
+  let c=0;for(let k=0;k<res.length;k++)c+=res[k]===1;$('f3').textContent=Math.round(100*c/res.length)+' %';
+}
+function statics(){const P=plant(),g=x=>x<=0?0:x>=P.mgl?90:Math.asin(x/P.mgl)/D2R;ST={p:g(C*(P.U-KE*P.w0-P.fr*(P.w0>=0?1:-1))),m:g(C*(P.U+KE*P.w0-P.fr*(P.w0<=0?1:-1)))};const q=v=>v>=90?'90°+':v.toFixed(0)+'°';$('f2').textContent=ST.m>=90&&ST.p>=90?'none (τ > mgl)':`−${q(ST.m)} / +${q(ST.p)}`}
+function showK(){['k1','k2','k3'].forEach((id,n)=>{$(id).value=+S.K[n].toPrecision(3)});$('f4').textContent=S.K.map(v=>+v.toPrecision(3)).join(' · ')}
+
+let curK=0,raf=0,last=0,tnow=0;
+function runTraj(){TRJ=sim(S.th0*D2R,S.om0,plant(),true);summary();drawTraces();drawOverlay();startPlay()}
+function summary(){
+  const tr=TRJ.tr,wpk=Math.max(...tr.map(p=>Math.abs(p[3]))),sat=tr.filter(p=>Math.abs(p[5])>=S.U-1e-9).length*0.005,end=tr[tr.length-1];
+  const head=TRJ.r===0?`Falls past 90° after ${TRJ.t.toFixed(2)} s.`:TRJ.r===1?`Recovered in ${TRJ.t.toFixed(2)} s${TRJ.late?' (after 3 s, so grey on the map)':''}.`:`Not settled within ${TR} s.`;
+  $('tsum').innerHTML=`<b>${head}</b> Wheel peaks at ${wpk.toFixed(0)} rad/s and ends at ${neg(end[3],0)} rad/s; voltage saturated for ${sat.toFixed(2)} s.`;
+}
+function drawTraces(){
+  const s=$('tsv'),W=s.clientWidth,H=s.clientHeight;if(!TRJ||!W)return;
+  const l=46,r=8,top=4,b=24,gap=14,rh=(H-top-b-3*gap)/4,tx=t=>l+t/TR*(W-l-r);
+  const rows=[{k:1,n:'angle θ (deg)',f:v=>v/D2R,c:'var(--acc)'},{k:3,n:'wheel speed (rad/s)',f:v=>v,c:'var(--rfast)'},{k:5,n:'voltage U (V)',f:v=>v,c:'var(--ink)',lim:S.U}];
+  let o='';
+  rows.forEach((R,n)=>{
+    const y0=top+n*(rh+gap),vs=TRJ.tr.map(p=>R.f(p[R.k]));let lo=R.lim?-R.lim:Math.min(0,...vs),hi=R.lim?R.lim:Math.max(0,...vs);if(hi-lo<1e-6){hi+=1;lo-=1}
+    const pad=(hi-lo)*0.08;if(!R.lim){hi+=pad;lo-=pad}const ty=v=>y0+(hi-v)/(hi-lo)*rh;
+    o+=`<rect x="${l}" y="${y0}" width="${W-l-r}" height="${rh}" fill="var(--zone)"/><line class="gl" x1="${l}" x2="${W-r}" y1="${ty(0)}" y2="${ty(0)}"/>`;
+    o+=`<polyline points="${TRJ.tr.map(p=>tx(p[0]).toFixed(1)+','+ty(R.f(p[R.k])).toFixed(1)).join(' ')}" fill="none" stroke="${R.c}" stroke-width="1.8" stroke-linejoin="round"/>`;
+    o+=`<text x="${l-6}" y="${y0+10}" text-anchor="end">${neg(hi,R.lim?1:0)}</text><text x="${l-6}" y="${y0+rh}" text-anchor="end">${neg(lo,R.lim?1:0)}</text><text x="${l+6}" y="${y0+14}">${R.n}</text>`;
+  });
+  {const y0=top+3*(rh+gap),fr=S.fr?FR:0,cur=[],up=[],dn=[],gr=[];
+    TRJ.tr.forEach(p=>{const w=p[3],fz=fr*Math.tanh(w/0.3);up.push(C*(S.U-KE*w-fz));dn.push(C*(-S.U-KE*w-fz));cur.push(C*(p[5]-KE*w-fz));gr.push(S.mgl*Math.sin(p[1]))});
+    let hi=Math.max(0,...up,...gr),lo=Math.min(0,...dn,...gr);const pad=(hi-lo)*0.06;hi+=pad;lo-=pad;const ty=v=>y0+(hi-v)/(hi-lo)*rh,pt=(a,k)=>tx(TRJ.tr[k][0]).toFixed(1)+','+ty(a[k]).toFixed(1),ln=a=>a.map((_,k)=>pt(a,k)).join(' ');
+    o+=`<rect x="${l}" y="${y0}" width="${W-l-r}" height="${rh}" fill="var(--zone)"/><polygon points="${ln(up)} ${dn.map((_,k)=>pt(dn,dn.length-1-k)).join(' ')}" fill="var(--rfast)" opacity=".16"/>`;
+    o+=`<polyline points="${ln(up)}" fill="none" stroke="var(--rfast)" stroke-width="1" opacity=".7"/><polyline points="${ln(dn)}" fill="none" stroke="var(--rfast)" stroke-width="1" opacity=".7"/><line class="gl" x1="${l}" x2="${W-r}" y1="${ty(0)}" y2="${ty(0)}"/>`;
+    o+=`<polyline points="${ln(gr)}" fill="none" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="5 4"/><polyline points="${ln(cur)}" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round"/>`;
+    o+=`<text x="${l-6}" y="${y0+10}" text-anchor="end">${neg(hi,2)}</text><text x="${l-6}" y="${y0+rh}" text-anchor="end">${neg(lo,2)}</text><text x="${l+6}" y="${y0+14}">torque (N·m)</text>`;
+    const mx=up[0],mn=Math.min(...up);$('tqn').textContent=`Shaded: torque available at ±U_max, which shrinks as back EMF grows with wheel speed. Positive available torque starts at ${mx.toFixed(3)} N·m and falls to ${mn.toFixed(3)} N·m. Solid: motor torque. Dashed: gravity moment mgl sin θ, which the torque must exceed to brake.`}
+  for(let t=0;t<=TR;t++)o+=`<text x="${tx(t)}" y="${H-6}" text-anchor="middle">${t} s</text>`;
+  o+=`<line id="ph" x1="${l}" x2="${l}" y1="${top}" y2="${H-b}" stroke="var(--ink)" stroke-width="1"/>`;
+  s.innerHTML=o;s.dataset.l=l;s.dataset.w=W-l-r;setFrame(curK);
+}
+function setFrame(k){
+  if(!TRJ)return;const tr=TRJ.tr;k=Math.max(0,Math.min(k,tr.length-1));curK=k;const p=tr[k];
+  $('pg').setAttribute('transform',`rotate(${(p[1]/D2R).toFixed(2)})`);$('wg').setAttribute('transform',`rotate(${(p[4]/D2R%360).toFixed(1)})`);
+  $('clock').textContent=p[0].toFixed(2)+' s';$('scrub').value=p[0];
+  const ph=$('ph'),sv=$('tsv');if(ph){const x=+sv.dataset.l+p[0]/TR*+sv.dataset.w;ph.setAttribute('x1',x);ph.setAttribute('x2',x)}
+  const d=$('mdot');if(d&&geo){d.setAttribute('cx',X(p[1]/D2R));d.setAttribute('cy',Y(p[2]))}
+}
+function startPlay(){cancelAnimationFrame(raf);tnow=0;if(RM){setFrame(TRJ.tr.length-1);return}last=performance.now();raf=requestAnimationFrame(tick)}
+function tick(now){const end=TRJ.tr[TRJ.tr.length-1][0];tnow=Math.min(end,tnow+(now-last)/1000*+$('spd').value);last=now;setFrame(Math.round(tnow/0.005));if(tnow<end)raf=requestAnimationFrame(tick)}
+
+function fmt(k){const v=S[k];return {w0:`${neg(v,0)} rad/s`,iw:`${(0.318*2**v).toFixed(3)} g·m² (×${(2**v).toFixed(2)})`,U:`${v.toFixed(1)} V`,mgl:`${v.toFixed(3)} N·m`,ip:`${v.toFixed(2)} g·m²`,wm:`${v} rad/s`,rho:`${(10**v).toPrecision(2)}`}[k]}
+function syncUI(){SL.forEach(k=>{$(k).value=S[k];$('o-'+k).textContent=fmt(k)});$('fr').checked=S.fr;$('mode').value=S.mode;$('range').value=S.range;$('lock').checked=S.lock;$('th0').value=S.th0;$('om0').value=S.om0;showK()}
+function update(){if(!S.lock)S.K=lqr(plant());showK();save();statics();compute();runTraj()}
+const later=()=>{clearTimeout(timer);timer=setTimeout(update,150)};
+
+SL.forEach(k=>$(k).addEventListener('input',e=>{S[k]=+e.target.value;$('o-'+k).textContent=fmt(k);later()}));
+$('fr').addEventListener('change',e=>{S.fr=e.target.checked;later()});
+$('mode').addEventListener('change',e=>{S.mode=e.target.value;later()});
+$('range').addEventListener('change',e=>{S.range=+e.target.value;later()});
+$('lock').addEventListener('change',e=>{S.lock=e.target.checked;later()});
+['k1','k2','k3'].forEach((id,n)=>$(id).addEventListener('change',e=>{const v=parseFloat(e.target.value);if(!isFinite(v))return showK();S.K[n]=v;S.lock=true;$('lock').checked=true;later()}));
+const setStart=()=>{S.th0=Math.max(-90,Math.min(90,+$('th0').value||0));S.om0=Math.max(-16,Math.min(16,+$('om0').value||0));save();runTraj()};
+$('th0').addEventListener('change',setStart);$('om0').addEventListener('change',setStart);
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S={...S,...PRE[0],...PRE[+b.dataset.p],lock:false};syncUI();update()});
+$('pin').addEventListener('click',()=>{if(!done)return;pin={m:res.slice(),range:S.range};$('unpin').disabled=false;$('lgpin').hidden=false;drawOverlay()});
+$('unpin').addEventListener('click',()=>{pin=null;$('unpin').disabled=true;$('lgpin').hidden=true;drawOverlay()});
+$('replay').addEventListener('click',()=>{if(TRJ)startPlay()});
+$('scrub').addEventListener('input',e=>{cancelAnimationFrame(raf);setFrame(Math.round(+e.target.value/0.005))});
+const pick=e=>{const r=$('msv').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(!geo||x<geo.l||x>geo.l+geo.pw||y<geo.t||y>geo.t+geo.ph)return null;return {th:(x-geo.l)/geo.pw*180-90,om:S.range-(y-geo.t)/geo.ph*2*S.range}};
+$('msv').addEventListener('pointermove',e=>{const p=pick(e);if(!p)return;const i=Math.round((p.th+90)/2),j=Math.round((p.om/S.range+1)*(NW-1)/2),id=val(i,j),r=id<0?-1:res[id];
+  $('hover').innerHTML=`θ₀ <b>${neg(thv(i),0)}°</b>, θ̇₀ <b>${neg(omv(j),2)} rad/s</b>: `+(r<0?'computing…':r===0?'falls past 90°':r===2?'not settled within 3 s':`recovered in <b>${tset[id].toFixed(2)} s</b>`)+'. Click to simulate.'});
+$('msv').addEventListener('click',e=>{const p=pick(e);if(!p)return;S.th0=Math.round(p.th*2)/2;S.om0=Math.round(p.om*20)/20;$('th0').value=S.th0;$('om0').value=S.om0;save();runTraj()});
+
+const roM=new ResizeObserver(()=>{layout();drawCells();drawOverlay()});roM.observe($('mfig'));
+const roT=new ResizeObserver(()=>drawTraces());roT.observe($('tfig'));
+const moT=new MutationObserver(()=>{readColors();drawCells()});moT.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{readColors();drawCells()});
+
+readColors();syncUI();layout();update();
+}
+</script>
+</body>
+</html>
